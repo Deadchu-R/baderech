@@ -8,8 +8,162 @@ window.RouteApp = window.RouteApp || {};
 
 (function (app) {
   const OSRM_BASE = 'https://router.project-osrm.org';
+  const TOMTOM_BASE = 'https://api.tomtom.com';
   const MAX_EXACT_STOPS = 13;
   const EARTH_RADIUS_M = 6371000;
+
+  /**
+   * Converts HH:MM departure input to an ISO timestamp for TomTom predictive traffic.
+   * Uses 'now' if empty or in the past (so live traffic is always active).
+   */
+  function buildDepartAtIso(departureTimeStr) {
+    if (!departureTimeStr || !/^\d{2}:\d{2}$/.test(departureTimeStr)) {
+      return 'now';
+    }
+    const [hh, mm] = departureTimeStr.split(':').map(Number);
+    const dt = new Date();
+    dt.setHours(hh, mm, 0, 0);
+    // If earlier today by more than 5 minutes, assume tomorrow
+    if (dt.getTime() < Date.now() - 5 * 60 * 1000) {
+      dt.setDate(dt.getDate() + 1);
+    }
+    return dt.toISOString();
+  }
+
+  async function validateTomTomKey(apiKey) {
+    const key = String(apiKey || '').trim();
+    if (!key) throw new Error('הזן מפתח TomTom');
+    // Lightweight single test route (Tel Aviv -> Ramat Gan)
+    const url = `${TOMTOM_BASE}/routing/1/calculateRoute/32.0853,34.7818:32.0823,34.8107/json?key=${encodeURIComponent(key)}&traffic=true&routeRepresentation=summaryOnly`;
+    const res = await fetch(url);
+    if (res.status === 403 || res.status === 401) {
+      throw new Error('מפתח TomTom לא תקין או ללא הרשאת Routing');
+    }
+    if (!res.ok) {
+      throw new Error(`שגיאה בבדיקת המפתח (${res.status})`);
+    }
+    return true;
+  }
+
+  async function fetchTomTomMatrix(points, apiKey, departAt = 'now') {
+    const url = `${TOMTOM_BASE}/routing/matrix/2?key=${encodeURIComponent(apiKey)}`;
+    const body = {
+      origins: points.map((p) => ({ point: { latitude: p.lat, longitude: p.lng } })),
+      destinations: points.map((p) => ({ point: { latitude: p.lat, longitude: p.lng } })),
+      options: {
+        departAt,
+        traffic: departAt === 'now' ? 'live' : 'historical',
+        travelMode: 'car',
+        routeType: 'fastest',
+      },
+    };
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 11000);
+
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (!res.ok) throw new Error(`TomTom matrix HTTP ${res.status}`);
+      const json = await res.json();
+      if (!Array.isArray(json.data) || json.data.length === 0) {
+        throw new Error('TomTom matrix empty');
+      }
+
+      const fallback = buildFallbackMatrix(points);
+      const n = points.length;
+      const durations = fallback.durations.map((row) => row.slice());
+      const distances = fallback.distances.map((row) => row.slice());
+      const delays = Array.from({ length: n }, () => Array(n).fill(0));
+
+      let filled = 0;
+      for (const cell of json.data) {
+        const i = cell.originIndex;
+        const j = cell.destinationIndex;
+        const sum = cell.routeSummary;
+        if (i === j || !sum) continue;
+        if (typeof sum.travelTimeInSeconds === 'number') {
+          durations[i][j] = sum.travelTimeInSeconds;
+          filled++;
+        }
+        if (typeof sum.lengthInMeters === 'number') {
+          distances[i][j] = sum.lengthInMeters;
+        }
+        if (typeof sum.trafficDelayInSeconds === 'number') {
+          delays[i][j] = sum.trafficDelayInSeconds;
+        }
+      }
+
+      for (let i = 0; i < n; i++) {
+        durations[i][i] = 0;
+        distances[i][i] = 0;
+        delays[i][i] = 0;
+      }
+
+      if (filled < n) throw new Error('TomTom matrix incomplete');
+      return { distances, durations, delays, source: 'tomtom' };
+    } catch {
+      clearTimeout(timer);
+      return null;
+    }
+  }
+
+  async function fetchTomTomRoute(orderedPoints, apiKey, departAt = 'now') {
+    const locations = orderedPoints.map((p) => `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`).join(':');
+    const params = new URLSearchParams({
+      key: apiKey,
+      traffic: 'true',
+      travelMode: 'car',
+      routeType: 'fastest',
+      departAt,
+      computeTravelTimeFor: 'all',
+    });
+    const url = `${TOMTOM_BASE}/routing/1/calculateRoute/${locations}/json?${params.toString()}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 11000);
+
+    try {
+      const res = await fetch(url, { signal: controller.signal });
+      clearTimeout(timer);
+      if (!res.ok) throw new Error(`TomTom route HTTP ${res.status}`);
+      const json = await res.json();
+      const route = json.routes && json.routes[0];
+      if (!route || !Array.isArray(route.legs)) throw new Error('TomTom route empty');
+
+      const geometry = [];
+      const legs = route.legs.map((leg) => {
+        if (Array.isArray(leg.points)) {
+          for (const pt of leg.points) {
+            geometry.push([pt.latitude, pt.longitude]);
+          }
+        }
+        const s = leg.summary || {};
+        return {
+          duration: s.travelTimeInSeconds || 0,
+          distance: s.lengthInMeters || 0,
+          trafficDelay: s.trafficDelayInSeconds || 0,
+        };
+      });
+
+      const sum = route.summary || {};
+      return {
+        geometry,
+        totalDuration: sum.travelTimeInSeconds || legs.reduce((acc, l) => acc + l.duration, 0),
+        totalDistance: sum.lengthInMeters || legs.reduce((acc, l) => acc + l.distance, 0),
+        totalTrafficDelay: sum.trafficDelayInSeconds || legs.reduce((acc, l) => acc + l.trafficDelay, 0),
+        legs,
+        source: 'tomtom',
+      };
+    } catch {
+      clearTimeout(timer);
+      return null;
+    }
+  }
 
   function toRad(deg) {
     return (deg * Math.PI) / 180;
@@ -263,7 +417,7 @@ window.RouteApp = window.RouteApp || {};
     return true;
   }
 
-  async function optimizeRoute({ start, stops, end, metric = 'duration' }) {
+  async function optimizeRoute({ start, stops, end, metric = 'duration', tomtomApiKey = '', departureTime = '' }) {
     if (!start || !end) {
       throw new Error('יש לבחור נקודת התחלה ונקודת סיום');
     }
@@ -271,10 +425,21 @@ window.RouteApp = window.RouteApp || {};
     const cleanStops = Array.isArray(stops) ? stops.filter(Boolean) : [];
     const k = cleanStops.length;
     const allPoints = [start, ...cleanStops, end];
+    const cleanKey = String(tomtomApiKey || '').trim();
+    const departAt = buildDepartAtIso(departureTime);
+
+    async function fetchRoutePreferred(pts) {
+      if (cleanKey) {
+        const tt = await fetchTomTomRoute(pts, cleanKey, departAt);
+        if (tt) return tt;
+      }
+      const osrm = await fetchOsrmRoute(pts);
+      return { ...osrm, totalTrafficDelay: 0, legs: osrm.legs.map((l) => ({ ...l, trafficDelay: 0 })) };
+    }
 
     // If 0 stops, just fetch the direct route
     if (k === 0) {
-      const directRoute = await fetchOsrmRoute([start, end]);
+      const directRoute = await fetchRoutePreferred([start, end]);
       return {
         metric,
         algorithm: 'direct',
@@ -287,6 +452,7 @@ window.RouteApp = window.RouteApp || {};
         originalRoute: null,
         totalDuration: directRoute.totalDuration,
         totalDistance: directRoute.totalDistance,
+        totalTrafficDelay: directRoute.totalTrafficDelay || 0,
         originalDuration: directRoute.totalDuration,
         originalDistance: directRoute.totalDistance,
         savedDuration: 0,
@@ -295,7 +461,14 @@ window.RouteApp = window.RouteApp || {};
       };
     }
 
-    const matrix = await fetchOsrmMatrix(allPoints);
+    // Try TomTom live-traffic matrix first if user configured a free key, otherwise fall back to OSRM
+    let matrix = null;
+    if (cleanKey) {
+      matrix = await fetchTomTomMatrix(allPoints, cleanKey, departAt);
+    }
+    if (!matrix) {
+      matrix = await fetchOsrmMatrix(allPoints);
+    }
     const costMatrix = metric === 'distance' ? matrix.distances : matrix.durations;
 
     const originalIndices = Array.from({ length: k }, (_, i) => i + 1);
@@ -331,13 +504,12 @@ window.RouteApp = window.RouteApp || {};
     const matrixOptimalDistance = pathCost(matrix.distances, optimalIndices, k + 1);
 
     // Fetch real road polyline for the winning order (and original order if different for comparison)
-    const routePromises = [fetchOsrmRoute(orderedPoints)];
+    const routePromises = [fetchRoutePreferred(orderedPoints)];
     if (orderChanged) {
-      routePromises.push(fetchOsrmRoute(allPoints));
+      routePromises.push(fetchRoutePreferred(allPoints));
     }
     const [optimalRoute, originalRoute] = await Promise.all(routePromises);
 
-    // Use route totals when available, compare consistently using matrix or route totals
     const totalDuration = optimalRoute.totalDuration;
     const totalDistance = optimalRoute.totalDistance;
     const refOriginalDuration = originalRoute ? originalRoute.totalDuration : originalDuration;
@@ -355,6 +527,7 @@ window.RouteApp = window.RouteApp || {};
       originalRoute: originalRoute || null,
       totalDuration,
       totalDistance,
+      totalTrafficDelay: optimalRoute.totalTrafficDelay || 0,
       originalDuration: orderChanged ? refOriginalDuration : totalDuration,
       originalDistance: orderChanged ? refOriginalDistance : totalDistance,
       savedDuration: orderChanged ? Math.max(0, refOriginalDuration - totalDuration) : 0,
@@ -407,6 +580,7 @@ window.RouteApp = window.RouteApp || {};
     solveHeuristic2Opt,
     pathCost,
     optimizeRoute,
+    validateTomTomKey,
     formatDuration,
     formatDistance,
     computeEtas,

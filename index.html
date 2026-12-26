@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://server.arcgisonline.com; connect-src 'self' https://nominatim.openstreetmap.org https://router.project-osrm.org; object-src 'none'; base-uri 'self'; form-action 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://server.arcgisonline.com https://api.tomtom.com; connect-src 'self' https://nominatim.openstreetmap.org https://router.project-osrm.org https://api.tomtom.com; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <title>בדרך — תכנון איסוף חברים</title>
   <meta name="description" content="תכנון מסלול אופטימלי לאסיפת חברים עם ספר כתובות שמורות וניווט ישיר ב-Google Maps ו-Waze." />
   <meta name="theme-color" content="#0F172A" />
@@ -53,6 +53,11 @@
             <button class="layer-option" data-layer="streets" type="button">סגנון נקי</button>
             <button class="layer-option" data-layer="dark" type="button">מצב כהה</button>
             <button class="layer-option" data-layer="satellite" type="button">צילום לוויין</button>
+            <div class="layer-divider"></div>
+            <label class="layer-toggle">
+              <input type="checkbox" id="trafficLayerToggle" />
+              <span>עומסי תנועה חיים</span>
+            </label>
           </div>
         </div>
       </div>
@@ -75,6 +80,10 @@
           </div>
         </div>
         <div class="app-bar__actions">
+          <button class="icon-btn" id="trafficSettingsBtn" type="button" title="הגדרות פקקים בזמן אמת (חינם)" aria-label="הגדרות פקקים">
+            <span class="traffic-status-dot" id="trafficStatusDot" hidden></span>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
           <button class="install-chip" id="checkUpdateBtn" type="button" aria-label="בדוק עדכונים">
             <span class="update-dot" id="updateAvailableDot" hidden></span>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
@@ -225,7 +234,8 @@
               </div>
               <div class="result-badges">
                 <span class="saving-pill" id="resSavingsTile" hidden>חיסכון <strong id="resSavingsValue">—</strong></span>
-                <span class="source-tag" id="routeSourceBadge"></span>
+                <span class="delay-pill" id="resTrafficDelayTile" hidden></span>
+                <button type="button" class="source-tag-btn" id="routeSourceBadge"></button>
               </div>
             </div>
 
@@ -422,6 +432,46 @@
         <ul class="picker-list" id="pickerList"></ul>
         <div class="empty-inline" id="pickerEmptyHint" hidden>
           עדיין אין כתובות שמורות. הוסף חברים בטאב "חברים".
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Live Traffic Settings (Free TomTom Key) -->
+  <div class="modal-backdrop" id="trafficModal" hidden>
+    <div class="modal modal--sm" role="dialog" aria-modal="true" aria-labelledby="trafficModalTitle">
+      <div class="modal__header">
+        <h3 id="trafficModalTitle">זיהוי פקקים בזמן אמת (חינם)</h3>
+        <button class="icon-btn" id="closeTrafficModalBtn" type="button" aria-label="סגור">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal__body">
+        <p class="traffic-desc">
+          כדי לזהות פקקים מראש ולשנות את סדר האיסוף בהתאם (כולל שכבת כבישים ירוק/כתום/אדום במפה), אפשר לחבר מפתח <strong>TomTom חינמי</strong> — <strong>ללא כרטיס אשראי</strong> (20,000 בקשות חינם בחודש).
+        </p>
+        <div class="install-steps">
+          <div class="install-step">
+            <span class="install-step__num">1</span>
+            <span>נרשמים בחינם ב-<a href="https://developer.tomtom.com/" target="_blank" rel="noopener noreferrer" dir="ltr">developer.tomtom.com</a></span>
+          </div>
+          <div class="install-step">
+            <span class="install-step__num">2</span>
+            <span>יוצרים אפליקציה ומעתיקים את ה-API Key.</span>
+          </div>
+          <div class="install-step">
+            <span class="install-step__num">3</span>
+            <span>מדביקים כאן. המפתח נשמר <strong>מקומית במכשיר שלך בלבד</strong>.</span>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="tomtomKeyInput">TomTom API Key</label>
+          <input type="password" id="tomtomKeyInput" class="field-input" placeholder="הדבק מפתח TomTom כאן..." dir="ltr" autocomplete="off" />
+          <div class="coords-hint" id="trafficKeyStatus">כרגע פועל במצב חינמי ללא פקקים חיים (OSRM).</div>
+        </div>
+        <div class="modal__footer">
+          <button class="btn-outline" id="clearTomtomKeyBtn" type="button">הסר מפתח</button>
+          <button class="btn-cta btn-compact" id="saveTomtomKeyBtn" type="button">בדוק ושמור</button>
         </div>
       </div>
     </div>

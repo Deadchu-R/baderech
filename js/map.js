@@ -46,6 +46,7 @@ window.RouteApp = window.RouteApp || {};
 
   let map = null;
   let currentTileLayer = null;
+  let trafficOverlayLayer = null;
   let markersLayer = null;
   let routeLayer = null;
   let originalRouteLayer = null;
@@ -107,6 +108,24 @@ window.RouteApp = window.RouteApp || {};
     if (pane) {
       pane.classList.toggle('tiles-dark', !!cfg.dark);
     }
+  }
+
+  function setTrafficOverlay(enabled, apiKey) {
+    if (!map) return;
+    if (trafficOverlayLayer) {
+      map.removeLayer(trafficOverlayLayer);
+      trafficOverlayLayer = null;
+    }
+    const cleanKey = String(apiKey || '').trim();
+    if (!enabled || !cleanKey) return;
+    trafficOverlayLayer = L.tileLayer(
+      `https://api.tomtom.com/traffic/map/4/tile/flow/relative/{z}/{x}/{y}.png?key=${encodeURIComponent(cleanKey)}`,
+      {
+        maxZoom: 20,
+        opacity: 0.72,
+        attribution: '&copy; TomTom Traffic',
+      }
+    ).addTo(map);
   }
 
   function setPickCursor(active) {
@@ -297,6 +316,7 @@ window.RouteApp = window.RouteApp || {};
     TILE_LAYERS,
     init,
     setLayer,
+    setTrafficOverlay,
     enterPickMode,
     cancelPickMode,
     renderPoints,

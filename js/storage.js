@@ -17,7 +17,9 @@ window.RouteApp = window.RouteApp || {};
     metric: 'duration', // 'duration' | 'distance'
     mapLayer: 'osm', // 'osm' | 'streets' | 'dark' | 'satellite'
     showOriginal: true,
+    showTraffic: false,
     departureTime: '',
+    tomtomApiKey: '',
   };
 
   function safeParse(raw, fallback) {

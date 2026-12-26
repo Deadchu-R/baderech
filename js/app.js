@@ -445,6 +445,8 @@
         stops: state.stops,
         end: state.end,
         metric: state.settings.metric,
+        tomtomApiKey: state.settings.tomtomApiKey || '',
+        departureTime: state.settings.departureTime || '',
       });
 
       state.result = result;
@@ -468,10 +470,30 @@
     if (!res) return;
 
     $('resultsCard').hidden = false;
-    const isRealData = res.matrixSource === 'osrm' && res.routeSource === 'osrm';
+    const isTomTom = res.matrixSource === 'tomtom' || res.routeSource === 'tomtom';
+    const isRealData = isTomTom || (res.matrixSource === 'osrm' && res.routeSource === 'osrm');
     const sourceBadge = $('routeSourceBadge');
-    sourceBadge.textContent = isRealData ? 'כבישים אמיתיים · OSRM' : 'הערכה משוערת';
-    sourceBadge.classList.toggle('source-tag--estimate', !isRealData);
+    if (isTomTom) {
+      sourceBadge.textContent = 'פקקים חיים · TomTom';
+      sourceBadge.className = 'source-tag-btn source-tag--live';
+    } else if (isRealData) {
+      sourceBadge.textContent = 'ללא פקקים חיים · הפעל בחינם';
+      sourceBadge.className = 'source-tag-btn';
+    } else {
+      sourceBadge.textContent = 'הערכה משוערת';
+      sourceBadge.className = 'source-tag-btn source-tag--estimate';
+    }
+
+    const delayTile = $('resTrafficDelayTile');
+    const totalDelaySec = Number(res.totalTrafficDelay) || 0;
+    if (isTomTom && totalDelaySec >= 60) {
+      const delayMins = Math.round(totalDelaySec / 60);
+      delayTile.textContent = `+${delayMins} דק' פקקים`;
+      delayTile.classList.toggle('delay-pill--heavy', delayMins >= 15);
+      delayTile.hidden = false;
+    } else {
+      delayTile.hidden = true;
+    }
 
     $('resTotalDuration').textContent = optimizer.formatDuration(res.totalDuration);
     $('resTotalDistance').textContent = optimizer.formatDistance(res.totalDistance);
@@ -537,12 +559,20 @@
         const showAddr = p.address && p.address !== name;
         const etaBadge = etas && etas[idx] ? `<span class="tl-eta">${escapeHtml(etas[idx])}</span>` : '';
 
-        let legText = '';
+        let legHtml = '';
         if (idx > 0 && res.legs[idx - 1]) {
           const leg = res.legs[idx - 1];
-          legText = `${optimizer.formatDuration(leg.duration)} · ${optimizer.formatDistance(leg.distance)}`;
+          const baseLeg = `${optimizer.formatDuration(leg.duration)} · ${optimizer.formatDistance(leg.distance)}`;
+          const legDelay = Number(leg.trafficDelay) || 0;
+          if (isTomTom && legDelay >= 60) {
+            const dMins = Math.round(legDelay / 60);
+            const heavyCls = dMins >= 6 ? 'leg-delay-badge--heavy' : '';
+            legHtml = `${escapeHtml(baseLeg)} · <span class="leg-delay-badge ${heavyCls}">+${dMins} דק' עומס</span>`;
+          } else {
+            legHtml = escapeHtml(baseLeg);
+          }
         } else if (isStart) {
-          legText = 'יציאה';
+          legHtml = 'יציאה';
         }
 
         const wazeBtn = !isStart
@@ -563,7 +593,7 @@
               </div>
               ${showAddr ? `<div class="tl-addr">${formatAddressHtml(p.address)}</div>` : ''}
               <div class="tl-footer">
-                <span class="tl-leg">${escapeHtml(legText)}</span>
+                <span class="tl-leg">${legHtml}</span>
                 ${wazeBtn}
               </div>
             </div>
@@ -1372,6 +1402,88 @@
     }
   }
 
+  /* ======================== LIVE TRAFFIC SETTINGS ======================== */
+  function setupTrafficSettings() {
+    const syncTrafficUi = () => {
+      const hasKey = !!(state.settings.tomtomApiKey && state.settings.tomtomApiKey.trim());
+      $('trafficStatusDot').hidden = !hasKey;
+      $('trafficLayerToggle').checked = !!(hasKey && state.settings.showTraffic);
+      const statusEl = $('trafficKeyStatus');
+      if (hasKey) {
+        statusEl.textContent = 'מפתח שמור מקומית · פקקים בזמן אמת פעילים (TomTom).';
+        statusEl.classList.add('is-valid');
+      } else {
+        statusEl.textContent = 'כרגע פועל במצב חינמי ללא פקקים חיים (OSRM).';
+        statusEl.classList.remove('is-valid');
+      }
+      map.setTrafficOverlay(state.settings.showTraffic, state.settings.tomtomApiKey);
+    };
+
+    const openModal = () => {
+      $('tomtomKeyInput').value = state.settings.tomtomApiKey || '';
+      syncTrafficUi();
+      $('trafficModal').hidden = false;
+    };
+
+    $('trafficSettingsBtn').addEventListener('click', openModal);
+    $('routeSourceBadge').addEventListener('click', openModal);
+    $('closeTrafficModalBtn').addEventListener('click', () => ($('trafficModal').hidden = true));
+    $('trafficModal').addEventListener('click', (e) => {
+      if (e.target === $('trafficModal')) $('trafficModal').hidden = true;
+    });
+
+    $('saveTomtomKeyBtn').addEventListener('click', async () => {
+      const key = $('tomtomKeyInput').value.trim();
+      const btn = $('saveTomtomKeyBtn');
+      const statusEl = $('trafficKeyStatus');
+      if (!key) {
+        showToast('הזן מפתח TomTom או לחץ "הסר מפתח"', 'error');
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = 'בודק...';
+      statusEl.textContent = 'מאמת מפתח מול TomTom...';
+      statusEl.classList.remove('is-valid');
+      try {
+        await optimizer.validateTomTomKey(key);
+        state.settings = storage.saveSettings({ tomtomApiKey: key, showTraffic: true });
+        syncTrafficUi();
+        $('trafficModal').hidden = true;
+        showToast('פקקים בזמן אמת הופעלו', 'success');
+        if (state.start && state.end && state.result) {
+          runOptimization();
+        }
+      } catch (err) {
+        statusEl.textContent = err.message || 'מפתח לא תקין';
+        showToast(err.message || 'מפתח לא תקין', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'בדוק ושמור';
+      }
+    });
+
+    $('clearTomtomKeyBtn').addEventListener('click', () => {
+      state.settings = storage.saveSettings({ tomtomApiKey: '', showTraffic: false });
+      $('tomtomKeyInput').value = '';
+      syncTrafficUi();
+      showToast('המפתח הוסר — חזרנו למצב OSRM החינמי');
+      if (state.start && state.end && state.result) runOptimization();
+    });
+
+    $('trafficLayerToggle').addEventListener('change', (e) => {
+      const wantOn = e.target.checked;
+      if (wantOn && !state.settings.tomtomApiKey) {
+        e.target.checked = false;
+        openModal();
+        return;
+      }
+      state.settings = storage.saveSettings({ showTraffic: wantOn });
+      map.setTrafficOverlay(wantOn, state.settings.tomtomApiKey);
+    });
+
+    syncTrafficUi();
+  }
+
   /* ======================== PWA & INSTALL ======================== */
   function setupPwa() {
     const isNativeAndroid = /BaderechAndroid/i.test(navigator.userAgent);
@@ -1564,6 +1676,7 @@
 
     // Layer popover
     const layerPopover = $('layerPopover');
+    layerPopover.addEventListener('click', (e) => e.stopPropagation());
     $('layerMenuToggleBtn').addEventListener('click', (e) => {
       e.stopPropagation();
       layerPopover.hidden = !layerPopover.hidden;
@@ -1613,6 +1726,7 @@
         $('installModal').hidden = true;
         $('updateModal').hidden = true;
         $('sharedLinkModal').hidden = true;
+        $('trafficModal').hidden = true;
         layerPopover.hidden = true;
       }
     });
@@ -1628,6 +1742,7 @@
     setupPwa();
     setupUpdater();
     setupShareReceiver();
+    setupTrafficSettings();
     refreshFriendsState();
     renderStopsList();
     renderHistoryList();
