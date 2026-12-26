@@ -369,6 +369,15 @@
       <form id="friendForm" class="modal__body">
         <input type="hidden" id="friendEditId" />
 
+        <div class="avatar-editor">
+          <div class="avatar-editor__preview" id="friendPhotoPreview"></div>
+          <div class="avatar-editor__actions">
+            <button type="button" class="btn-outline" id="chooseFriendPhotoBtn">הוסף תמונה</button>
+            <button type="button" class="text-btn" id="removeFriendPhotoBtn" hidden>הסר</button>
+            <input type="file" id="friendPhotoInput" accept="image/jpeg,image/png,image/webp" hidden />
+          </div>
+        </div>
+
         <div class="form-group">
           <label for="friendNameInput">שם החבר או כינוי</label>
           <input type="text" id="friendNameInput" class="field-input" placeholder='לדוגמה: דני, הבית, משרד' required />

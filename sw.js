@@ -1,5 +1,5 @@
 /* Service Worker for בדרך PWA — caches app shell for fast launch & offline resilience */
-const CACHE_NAME = 'baderech-shell-v7';
+const CACHE_NAME = 'baderech-shell-v8';
 const APP_SHELL = [
   './',
   './index.html',

@@ -13,6 +13,7 @@
     pickerTarget: 'stop',
     modalCoords: null,
     modalColor: storage.AVATAR_COLORS[0],
+    modalPhoto: '',
     sheetSnap: 'half', // 'peek' | 'half' | 'full'
     deferredInstallPrompt: null,
     pickedIndices: new Set(),
@@ -56,6 +57,53 @@
     }, 2800);
   }
 
+  function safePhoto(photo) {
+    return storage.isSafePhotoDataUrl(photo) ? photo : '';
+  }
+
+  function avatarInnerHtml(name, photo) {
+    const clean = safePhoto(photo);
+    if (clean) {
+      return `<img class="avatar-img" src="${clean}" alt="" />`;
+    }
+    return escapeHtml(name ? name[0] : 'ח');
+  }
+
+  function compressAvatarFile(file) {
+    return new Promise((resolve, reject) => {
+      if (!file || !/^image\/(jpeg|png|webp)$/i.test(file.type)) {
+        reject(new Error('נא לבחור תמונת JPG, PNG או WebP'));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('שגיאה בקריאת הקובץ'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('לא ניתן לטעון את התמונה'));
+        img.onload = () => {
+          const size = 160;
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          // Center-crop square
+          const side = Math.min(img.width, img.height);
+          const sx = (img.width - side) / 2;
+          const sy = (img.height - side) / 2;
+          ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+          if (!storage.isSafePhotoDataUrl(dataUrl)) {
+            reject(new Error('התמונה גדולה מדי'));
+            return;
+          }
+          resolve(dataUrl);
+        };
+        img.src = String(reader.result);
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
   function normalizePoint(raw, fallbackLabel = '') {
     return {
       uid: raw.uid || storage.generateId(),
@@ -66,6 +114,7 @@
       lng: Number(raw.lng),
       note: raw.note || '',
       color: raw.color || '',
+      photo: safePhoto(raw.photo),
     };
   }
 
@@ -179,10 +228,9 @@
       const parts = [];
 
       friendMatches.forEach((f, idx) => {
-        const initial = f.name ? f.name[0] : 'ח';
         parts.push(`
           <button type="button" class="ac-item" data-kind="friend" data-idx="${idx}">
-            <span class="ac-avatar ac-avatar--friend" style="background:${safeColor(f.color)}">${escapeHtml(initial)}</span>
+            <span class="ac-avatar ac-avatar--friend" style="background:${safeColor(f.color)}">${avatarInnerHtml(f.name, f.photo)}</span>
             <span class="ac-text">
               <span class="ac-title">${escapeHtml(f.name)} <span class="ac-tag">שמור</span></span>
               <span class="ac-sub">${formatAddressHtml(f.address)}</span>
@@ -381,12 +429,16 @@
         const badgeStyle = s.color ? `style="background:${safeColor(s.color)}"` : '';
         const name = s.label || s.address;
         const showAddr = s.label && s.label !== s.address;
+        const hasPhoto = !!safePhoto(s.photo);
+        const railBadge = hasPhoto
+          ? `<span class="rail-num rail-num--photo" title="${idx + 1}"><img class="avatar-img" src="${safePhoto(s.photo)}" alt="" /></span>`
+          : `<span class="rail-num" ${badgeStyle}>${idx + 1}</span>`;
         return `
           <li>
             <div class="composer-row">
               <div class="rail-col">
                 <span class="rail-line rail-line--top"></span>
-                <span class="rail-num" ${badgeStyle}>${idx + 1}</span>
+                ${railBadge}
                 <span class="rail-line"></span>
               </div>
               <div class="composer-field stop-display">
@@ -594,9 +646,12 @@
           ? `<a class="waze-link" href="${escapeHtml(links.buildWazeUrl(p))}" target="_blank" rel="noopener noreferrer">Waze ${icon('external', 11)}</a>`
           : '';
 
+        const stopPhoto = isStop && !isPicked ? safePhoto(p.photo) : '';
+        const dotCls = stopPhoto ? `tl-dot tl-dot--${variant} tl-dot--photo` : `tl-dot tl-dot--${variant}`;
+        const dotInner = stopPhoto ? `<img class="avatar-img" src="${stopPhoto}" alt="" />` : markerText;
         const dotHtml = isStop
-          ? `<button type="button" class="tl-pick-toggle" data-pick-idx="${idx}" title="${isPicked ? 'סמן כלא נאסף' : 'סמן שנאסף'}"><span class="tl-dot tl-dot--${variant}" ${markerStyle}>${markerText}</span></button>`
-          : `<span class="tl-dot tl-dot--${variant}" ${markerStyle}>${markerText}</span>`;
+          ? `<button type="button" class="tl-pick-toggle" data-pick-idx="${idx}" title="${isPicked ? 'סמן כלא נאסף' : 'סמן שנאסף'}"><span class="${dotCls}" ${markerStyle}>${dotInner}</span></button>`
+          : `<span class="${dotCls}" ${markerStyle}>${dotInner}</span>`;
 
         return `
           <li class="timeline-step ${isPicked ? 'is-picked' : ''}">
@@ -869,7 +924,6 @@
 
     list.innerHTML = filtered
       .map((f) => {
-        const initial = f.name ? f.name[0] : 'ח';
         const isStart = state.start && state.start.friendId === f.id;
         const isEnd = state.end && state.end.friendId === f.id;
         const isStop = state.stops.some((s) => s.friendId === f.id);
@@ -878,7 +932,7 @@
         return `
           <li class="friend-row">
             <div class="friend-row__head">
-              <div class="avatar" style="background:${safeColor(f.color)}">${escapeHtml(initial)}</div>
+              <div class="avatar" style="background:${safeColor(f.color)}">${avatarInnerHtml(f.name, f.photo)}</div>
               <div class="friend-row__info">
                 <div class="friend-row__name">${escapeHtml(f.name)}</div>
                 <div class="friend-row__addr">${formatAddressHtml(f.address)}</div>
@@ -941,6 +995,15 @@
     });
   }
 
+  function renderModalPhotoPreview() {
+    const preview = $('friendPhotoPreview');
+    const nameVal = ($('friendNameInput').value || '').trim();
+    preview.style.background = safeColor(state.modalColor);
+    preview.innerHTML = avatarInnerHtml(nameVal, state.modalPhoto);
+    $('removeFriendPhotoBtn').hidden = !state.modalPhoto;
+    $('chooseFriendPhotoBtn').textContent = state.modalPhoto ? 'החלף תמונה' : 'הוסף תמונה';
+  }
+
   function renderColorPalette() {
     $('friendColorPalette').innerHTML = storage.AVATAR_COLORS.map(
       (color) => `
@@ -960,6 +1023,7 @@
         btn.addEventListener('click', () => {
           state.modalColor = btn.dataset.color;
           renderColorPalette();
+          renderModalPhotoPreview();
         });
       });
   }
@@ -993,6 +1057,7 @@
     state.modalColor = friend
       ? friend.color || storage.pickColor(0)
       : storage.pickColor(state.friends.length);
+    state.modalPhoto = friend ? safePhoto(friend.photo) : '';
     state.modalCoords = friend
       ? { lat: friend.lat, lng: friend.lng }
       : presetLocation
@@ -1000,6 +1065,7 @@
         : null;
 
     renderColorPalette();
+    renderModalPhotoPreview();
     updateModalCoordsHint();
     setTimeout(() => $('friendNameInput').focus(), 40);
   }
@@ -1042,6 +1108,7 @@
       phone: $('friendPhoneInput').value.trim(),
       note: $('friendNoteInput').value.trim(),
       color: state.modalColor,
+      photo: state.modalPhoto,
     };
 
     if (editId) {
@@ -1109,11 +1176,10 @@
 
     list.innerHTML = filtered
       .map((f) => {
-        const initial = f.name ? f.name[0] : 'ח';
         return `
           <li>
             <button type="button" class="picker-item" data-id="${escapeHtml(f.id)}">
-              <span class="avatar" style="width:32px;height:32px;font-size:13px;background:${safeColor(f.color)}">${escapeHtml(initial)}</span>
+              <span class="avatar" style="width:32px;height:32px;font-size:13px;background:${safeColor(f.color)}">${avatarInnerHtml(f.name, f.photo)}</span>
               <span class="picker-item__meta">
                 <div class="friend-row__name" style="font-size:13.5px">${escapeHtml(f.name)}</div>
                 <div class="friend-row__addr">${formatAddressHtml(f.address)}</div>
@@ -1732,6 +1798,24 @@
       if (e.target === $('friendModal')) closeFriendModal();
     });
     $('friendForm').addEventListener('submit', handleFriendFormSubmit);
+    $('friendNameInput').addEventListener('input', renderModalPhotoPreview);
+    $('chooseFriendPhotoBtn').addEventListener('click', () => $('friendPhotoInput').click());
+    $('removeFriendPhotoBtn').addEventListener('click', () => {
+      state.modalPhoto = '';
+      renderModalPhotoPreview();
+    });
+    $('friendPhotoInput').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      try {
+        state.modalPhoto = await compressAvatarFile(file);
+        renderModalPhotoPreview();
+        showToast('התמונה מוכנה לשמירה', 'success');
+      } catch (err) {
+        showToast(err.message || 'לא ניתן להשתמש בתמונה זו', 'error');
+      }
+    });
     $('friendsSearchInput').addEventListener('input', renderFriendsList);
 
     $('exportFriendsBtn').addEventListener('click', exportFriends);

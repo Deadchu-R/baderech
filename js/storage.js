@@ -48,6 +48,11 @@ window.RouteApp = window.RouteApp || {};
     localStorage.setItem(KEYS.FRIENDS, JSON.stringify(list));
   }
 
+  function isSafePhotoDataUrl(value) {
+    if (typeof value !== 'string' || !value || value.length > 60000) return false;
+    return /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value);
+  }
+
   function addFriend(friendData) {
     const list = getFriends();
     const item = {
@@ -60,6 +65,7 @@ window.RouteApp = window.RouteApp || {};
       note: (friendData.note || '').trim(),
       emoji: friendData.emoji || '',
       color: friendData.color || pickColor(list.length),
+      photo: isSafePhotoDataUrl(friendData.photo) ? friendData.photo : '',
       createdAt: Date.now(),
     };
     list.unshift(item);
@@ -71,12 +77,16 @@ window.RouteApp = window.RouteApp || {};
     const list = getFriends();
     const idx = list.findIndex((f) => f.id === id);
     if (idx === -1) return null;
+    const nextPhoto = updates.photo !== undefined
+      ? (isSafePhotoDataUrl(updates.photo) ? updates.photo : '')
+      : (list[idx].photo || '');
     list[idx] = {
       ...list[idx],
       ...updates,
       id,
       lat: updates.lat !== undefined ? Number(updates.lat) : list[idx].lat,
       lng: updates.lng !== undefined ? Number(updates.lng) : list[idx].lng,
+      photo: nextPhoto,
       updatedAt: Date.now(),
     };
     saveFriends(list);
@@ -144,6 +154,7 @@ window.RouteApp = window.RouteApp || {};
         note: String(raw.note || '').trim().slice(0, 180),
         emoji: '',
         color: validColor,
+        photo: isSafePhotoDataUrl(raw.photo) ? raw.photo : '',
         createdAt: Date.now(),
       });
       added++;
@@ -193,6 +204,7 @@ window.RouteApp = window.RouteApp || {};
     AVATAR_COLORS,
     generateId,
     pickColor,
+    isSafePhotoDataUrl,
     getFriends,
     addFriend,
     updateFriend,

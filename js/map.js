@@ -144,9 +144,23 @@ window.RouteApp = window.RouteApp || {};
     setPickCursor(false);
   }
 
-  function createMarkerIcon({ text, variant, emoji, color }) {
-    const inner = emoji ? escapeHtml(emoji) : escapeHtml(text);
+  function createMarkerIcon({ text, variant, emoji, color, photo }) {
     const cleanColor = safeColor(color);
+    const safePhoto = app.storage.isSafePhotoDataUrl(photo) ? photo : '';
+
+    if (safePhoto && variant === 'stop') {
+      const ringStyle = cleanColor ? `style="border-color:${cleanColor};"` : '';
+      const badgeStyle = cleanColor ? `style="background:${cleanColor};"` : '';
+      return L.divIcon({
+        className: 'custom-pin-wrapper',
+        html: `<div class="map-photo-pin" ${ringStyle}><img src="${safePhoto}" alt="" /><span class="map-photo-pin__num" ${badgeStyle}>${escapeHtml(text)}</span></div>`,
+        iconSize: [38, 38],
+        iconAnchor: [19, 19],
+        popupAnchor: [0, -20],
+      });
+    }
+
+    const inner = emoji ? escapeHtml(emoji) : escapeHtml(text);
     const customStyle = cleanColor && variant === 'stop' ? `style="background:${cleanColor};"` : '';
     return L.divIcon({
       className: 'custom-pin-wrapper',
@@ -211,7 +225,7 @@ window.RouteApp = window.RouteApp || {};
       if (!stop) return;
       const num = i + 1;
       const m = L.marker([stop.lat, stop.lng], {
-        icon: createMarkerIcon({ text: String(num), variant: 'stop', color: stop.color }),
+        icon: createMarkerIcon({ text: String(num), variant: 'stop', color: stop.color, photo: stop.photo }),
         zIndexOffset: 400 + num,
       }).bindPopup(buildPointPopupHtml(stop, `עצירה ${num} — איסוף`, etas ? etas[num] : null));
       const tip = stop.label || stop.name ? `${num}. ${stop.label || stop.name}` : `עצירה ${num}`;

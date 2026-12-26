@@ -209,7 +209,18 @@ public class MainActivity extends Activity {
                 try {
                     Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                     intent.addCategory(Intent.CATEGORY_OPENABLE);
-                    intent.setType("application/json");
+
+                    // Respect HTML input accept types (allow images for friend avatars, JSON for backups)
+                    boolean wantsImage = false;
+                    if (fileChooserParams != null && fileChooserParams.getAcceptTypes() != null) {
+                        for (String t : fileChooserParams.getAcceptTypes()) {
+                            if (t != null && t.toLowerCase(Locale.ROOT).contains("image")) {
+                                wantsImage = true;
+                                break;
+                            }
+                        }
+                    }
+                    intent.setType(wantsImage ? "image/*" : "application/json");
                     startActivityForResult(intent, REQ_FILE_CHOOSER);
                 } catch (ActivityNotFoundException e) {
                     filePathCallback = null;
