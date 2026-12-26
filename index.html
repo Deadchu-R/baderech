@@ -370,6 +370,24 @@
             <button class="btn-outline" id="copyCarpoolLinkBtn" type="button">שלח קישור אישור הגעה (RSVP)</button>
           </div>
 
+          <!-- Optional Live Cars Tracking (via Cloudflare Worker + KV) -->
+          <div class="shared-card live-cars-card">
+            <div class="shared-card__header">
+              <h2>מכוניות בזמן אמת על המפה</h2>
+              <span class="live-dot-badge" id="liveCarsCountBadge">כבוי</span>
+            </div>
+            <label class="toll-row" for="shareMyLiveCarToggle">
+              <input type="checkbox" id="shareMyLiveCarToggle" />
+              <span class="toll-row__text">שתף את המיקום החי שלי</span>
+              <span class="toll-row__hint">נמחק אחרי 4 שע'</span>
+            </label>
+            <div class="live-cars-actions">
+              <button type="button" class="btn-outline" id="toggleWatchCarsBtn">הצג רכבים חיים</button>
+              <input type="text" id="liveMyNameInput" class="field-input live-name-input" placeholder="השם שלי במפה" />
+            </div>
+            <div class="coords-hint" id="liveCarsStatusHint">עובד דרך שרת פרוקסי חינמי (Cloudflare Worker + KV).</div>
+          </div>
+
           <div class="carpool-results" id="carpoolResultsWrap" hidden>
             <div class="unassigned-banner" id="carpoolUnassignedBanner" hidden></div>
             <a class="btn-cta btn-whatsapp-solid" id="carpoolWhatsappBtn" target="_blank" rel="noopener noreferrer">שתף שיבוץ מלא ל-WhatsApp</a>

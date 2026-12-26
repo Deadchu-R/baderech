@@ -149,6 +149,7 @@ window.RouteApp = window.RouteApp || {};
 
   function buildEventShareUrl(ev) {
     const compact = {
+      id: ev.roomId || undefined,
       t: ev.title || 'נסיעה משותפת',
       at: ev.arrivalTime || '',
       d: ev.destination
@@ -206,6 +207,7 @@ window.RouteApp = window.RouteApp || {};
             .filter(Boolean)
         : [];
       return {
+        roomId: /^[a-zA-Z0-9_-]{8,64}$/.test(String(data.id || '')) ? data.id : undefined,
         title: String(data.t || 'נסיעה משותפת').slice(0, 60),
         arrivalTime: /^\d{2}:\d{2}$/.test(String(data.at || '')) ? data.at : '',
         destination: dest,

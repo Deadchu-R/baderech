@@ -7,6 +7,143 @@ window.RouteApp = window.RouteApp || {};
 
   let eventState = groups.getActiveEvent();
   let lastCarpoolResult = null;
+  let liveWatchId = null;
+  let livePollTimer = null;
+  let isWatchingCars = false;
+  const myCarId = (() => {
+    let id = localStorage.getItem('route_opt_my_car_id');
+    if (!id) {
+      id = 'car_' + Math.random().toString(36).slice(2, 10);
+      localStorage.setItem('route_opt_my_car_id', id);
+    }
+    return id;
+  })();
+
+  function getEventRoomId() {
+    if (!eventState.roomId || !/^[a-zA-Z0-9_-]{8,64}$/.test(eventState.roomId)) {
+      eventState.roomId = 'ev_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+      persistEvent();
+    }
+    return eventState.roomId;
+  }
+
+  function getProxyBase() {
+    const s = storage.getSettings();
+    const raw = (s.tomtomProxyUrl || '').trim().replace(/\/+$/, '');
+    return raw && raw.startsWith('https://') ? raw : '';
+  }
+
+  async function pollLiveCars() {
+    const base = getProxyBase();
+    if (!base || !isWatchingCars) return;
+    try {
+      const res = await fetch(`${base}/api/live/${encodeURIComponent(getEventRoomId())}`);
+      if (!res.ok) {
+        $('liveCarsStatusHint').textContent = res.status === 503
+          ? 'הפרוקסי פעיל, אך חסר חיבור BADERECH_KV ב-Cloudflare.'
+          : `שגיאה בקריאת מיקומים (${res.status})`;
+        return;
+      }
+      const data = await res.json();
+      const cars = Array.isArray(data.cars) ? data.cars : [];
+      map.renderLiveCars(cars);
+      $('liveCarsCountBadge').textContent = cars.length > 0 ? `${cars.length} חיים` : 'חי · 0';
+      $('liveCarsCountBadge').classList.add('is-live');
+      $('liveCarsStatusHint').textContent = cars.length > 0
+        ? `מוצגים ${cars.length} רכבים בזמן אמת (מתעדכן כל 8 שנ').`
+        : 'מחובר — ממתין לרכבים שישתפו מיקום.';
+    } catch {
+      $('liveCarsStatusHint').textContent = 'שגיאת חיבור לפרוקסי.';
+    }
+  }
+
+  function startWatchingCars() {
+    if (!getProxyBase()) {
+      sharedToast('הגדר קודם כתובת Cloudflare Worker בהגדרות (גלגל שיניים)', 'error');
+      return false;
+    }
+    isWatchingCars = true;
+    $('toggleWatchCarsBtn').textContent = 'הסתר רכבים חיים';
+    pollLiveCars();
+    clearInterval(livePollTimer);
+    livePollTimer = setInterval(pollLiveCars, 8000);
+    return true;
+  }
+
+  function stopWatchingCars() {
+    isWatchingCars = false;
+    clearInterval(livePollTimer);
+    livePollTimer = null;
+    map.renderLiveCars([]);
+    $('toggleWatchCarsBtn').textContent = 'הצג רכבים חיים';
+    $('liveCarsCountBadge').textContent = 'כבוי';
+    $('liveCarsCountBadge').classList.remove('is-live');
+  }
+
+  async function publishMyPosition(pos) {
+    const base = getProxyBase();
+    if (!base) return;
+    const name = ($('liveMyNameInput').value || 'אני').trim().slice(0, 40);
+    localStorage.setItem('route_opt_my_car_name', name);
+    try {
+      await fetch(`${base}/api/live/${encodeURIComponent(getEventRoomId())}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          carId: myCarId,
+          name,
+          color: '#1d4ed8',
+          lat: pos.lat,
+          lng: pos.lng,
+          heading: Number.isFinite(pos.heading) ? pos.heading : null,
+        }),
+      });
+    } catch {}
+  }
+
+  function setMyLiveSharing(enabled) {
+    if (!enabled) {
+      if (liveWatchId !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(liveWatchId);
+        liveWatchId = null;
+      }
+      const base = getProxyBase();
+      if (base) {
+        fetch(`${base}/api/live/${encodeURIComponent(getEventRoomId())}/${encodeURIComponent(myCarId)}`, { method: 'DELETE' }).catch(() => {});
+      }
+      $('liveCarsStatusHint').textContent = 'שיתוף המיקום שלך כובה והוסר מהמפה.';
+      return;
+    }
+
+    if (!getProxyBase()) {
+      $('shareMyLiveCarToggle').checked = false;
+      sharedToast('הגדר קודם כתובת Cloudflare Worker בהגדרות (גלגל שיניים)', 'error');
+      return;
+    }
+    if (!navigator.geolocation) {
+      $('shareMyLiveCarToggle').checked = false;
+      sharedToast('איתור מיקום אינו נתמך במכשיר זה', 'error');
+      return;
+    }
+
+    if (!isWatchingCars) startWatchingCars();
+    let lastSent = 0;
+    liveWatchId = navigator.geolocation.watchPosition(
+      (p) => {
+        const now = Date.now();
+        if (now - lastSent < 7000) return;
+        lastSent = now;
+        publishMyPosition({
+          lat: p.coords.latitude,
+          lng: p.coords.longitude,
+          heading: p.coords.heading,
+        });
+      },
+      () => sharedToast('אין הרשאת מיקום לשיתוף חי', 'error'),
+      { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
+    );
+    sharedToast('שיתוף המיקום החי שלך הופעל (נמחק אוטומטית אחרי 4 שע\')', 'success');
+  }
   let sharedToast = (msg, type) => console.log(msg, type);
   let sharedStartNav = null;
   let sharedEscape = (s) => String(s || '');
@@ -436,6 +573,19 @@ window.RouteApp = window.RouteApp || {};
       $('createGroupModal').hidden = true;
       renderGroupsSection();
       sharedToast(`הקבוצה "${name}" נוצרה`, 'success');
+    });
+
+    // Live cars controls
+    $('liveMyNameInput').value = localStorage.getItem('route_opt_my_car_name') || '';
+    $('toggleWatchCarsBtn').addEventListener('click', () => {
+      if (isWatchingCars) stopWatchingCars();
+      else startWatchingCars();
+    });
+    $('shareMyLiveCarToggle').addEventListener('change', (e) => {
+      setMyLiveSharing(e.target.checked);
+    });
+    window.addEventListener('beforeunload', () => {
+      if (liveWatchId !== null) setMyLiveSharing(false);
     });
 
     // Check URL hash (#group=... or #event=...) on launch

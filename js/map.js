@@ -51,6 +51,7 @@ window.RouteApp = window.RouteApp || {};
   let routeLayer = null;
   let originalRouteLayer = null;
   let navLegLayer = null;
+  let liveCarsLayer = null;
   let gpsMarker = null;
   let tempPopup = null;
   let onMapPickCallback = null;
@@ -82,6 +83,7 @@ window.RouteApp = window.RouteApp || {};
     originalRouteLayer = L.layerGroup().addTo(map);
     routeLayer = L.layerGroup().addTo(map);
     navLegLayer = L.layerGroup().addTo(map);
+    liveCarsLayer = L.layerGroup().addTo(map);
 
     setLayer(layer);
 
@@ -419,6 +421,29 @@ window.RouteApp = window.RouteApp || {};
     }
   }
 
+  function renderLiveCars(cars) {
+    if (!map || !liveCarsLayer) return;
+    liveCarsLayer.clearLayers();
+    if (!Array.isArray(cars) || cars.length === 0) return;
+
+    const now = Date.now();
+    cars.forEach((car) => {
+      if (!car || !Number.isFinite(car.lat) || !Number.isFinite(car.lng)) return;
+      const color = safeColor(car.color) || '#1d4ed8';
+      const ageSec = Math.max(0, Math.round((now - (car.updatedAt || now)) / 1000));
+      const ageText = ageSec < 60 ? `לפני ${ageSec} שנ'` : `לפני ${Math.round(ageSec / 60)} דק'`;
+      const icon = L.divIcon({
+        className: 'custom-pin-wrapper',
+        html: `<div class="live-car-pin" style="border-color:${color};"><span class="live-car-pin__dot" style="background:${color};"></span><span class="live-car-pin__label">${escapeHtml(car.name)}</span></div>`,
+        iconSize: [120, 28],
+        iconAnchor: [60, 14],
+      });
+      L.marker([car.lat, car.lng], { icon, zIndexOffset: 900 })
+        .bindPopup(`<div class="map-popup" dir="rtl"><div class="popup-role">רכב חי</div><div class="popup-title">${escapeHtml(car.name)}</div><div class="popup-addr">עודכן ${ageText}</div></div>`)
+        .addTo(liveCarsLayer);
+    });
+  }
+
   function clearRoutes() {
     if (!map) return;
     routeLayer.clearLayers();
@@ -461,6 +486,7 @@ window.RouteApp = window.RouteApp || {};
     renderPoints,
     renderRoutes,
     renderMultiCarRoutes,
+    renderLiveCars,
     renderNavLeg,
     updateGpsMarker,
     clearNavOverlay,
