@@ -785,10 +785,12 @@
 
     window.BaderechShare = {
       async onText(rawText) {
-        const text = String(rawText || '').trim().slice(0, 500);
+        const text = String(rawText || '').trim().slice(0, 4000);
         if (!text) return;
-        // Handle one-tap traffic setup link shared from a friend!
-        if (tryImportTrafficSetupFromText(text)) {
+        // Handle one-tap traffic setup, group invite, or shared event links!
+        if (tryImportTrafficSetupFromText(text)) return;
+        if (app.sharedUi && app.sharedUi.tryImportSharedLinks(text)) {
+          switchTab('shared');
           return;
         }
         showToast('מעבד מיקום שהתקבל...');
@@ -2136,6 +2138,27 @@
     setupShareReceiver();
     setupTrafficSettings();
     setupInAppNavigation();
+    if (app.sharedUi) {
+      app.sharedUi.init({
+        showToast,
+        escapeHtml,
+        safeColor,
+        avatarInnerHtml,
+        attachAutocomplete,
+        refreshFriendsState,
+        switchTab,
+        startCarNavigation(car) {
+          state.result = {
+            orderedPoints: car.orderedPoints,
+            orderedStops: car.passengers,
+            legs: car.legs,
+            route: car.route,
+          };
+          state.pickedIndices = new Set();
+          $('startInAppNavBtn').click();
+        },
+      });
+    }
     refreshFriendsState();
     renderStopsList();
     renderHistoryList();

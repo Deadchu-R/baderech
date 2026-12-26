@@ -256,7 +256,7 @@ public class MainActivity extends Activity {
         if (Intent.ACTION_SEND.equals(intent.getAction()) && "text/plain".equals(intent.getType())) {
             String text = intent.getStringExtra(Intent.EXTRA_TEXT);
             if (text != null && !text.trim().isEmpty()) {
-                pendingSharedText = text.length() > 500 ? text.substring(0, 500) : text;
+                pendingSharedText = text.length() > 8000 ? text.substring(0, 8000) : text;
             }
         }
     }

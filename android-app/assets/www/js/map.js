@@ -354,6 +354,71 @@ window.RouteApp = window.RouteApp || {};
     }
   }
 
+  function renderMultiCarRoutes(cars, destination) {
+    if (!map) return;
+    markersLayer.clearLayers();
+    routeLayer.clearLayers();
+    originalRouteLayer.clearLayers();
+    const bounds = [];
+
+    cars.forEach((car, carIdx) => {
+      if (car.route && car.route.geometry && car.route.geometry.length > 1) {
+        const halo = L.polyline(car.route.geometry, {
+          color: '#0f172a',
+          weight: 8,
+          opacity: 0.2,
+          lineJoin: 'round',
+          lineCap: 'round',
+        });
+        const line = L.polyline(car.route.geometry, {
+          color: car.color,
+          weight: 4.8,
+          opacity: 0.94,
+          lineJoin: 'round',
+          lineCap: 'round',
+        });
+        line.bindTooltip(`רכב ${carIdx + 1}: ${car.driver.name}`, { sticky: true });
+        routeLayer.addLayer(halo);
+        routeLayer.addLayer(line);
+        car.route.geometry.forEach((pt) => bounds.push(pt));
+      }
+
+      // Driver start marker
+      const d = car.orderedPoints[0];
+      if (d) {
+        const dm = L.marker([d.lat, d.lng], {
+          icon: createMarkerIcon({ text: `ר${carIdx + 1}`, variant: 'stop', color: car.color, photo: d.photo }),
+          zIndexOffset: 520,
+        }).bindPopup(buildPointPopupHtml(d, `רכב ${carIdx + 1} · נהג`, car.etas ? car.etas[0] : null));
+        markersLayer.addLayer(dm);
+        bounds.push([d.lat, d.lng]);
+      }
+
+      // Assigned passenger markers
+      car.passengers.forEach((p, pIdx) => {
+        const pm = L.marker([p.lat, p.lng], {
+          icon: createMarkerIcon({ text: String(pIdx + 1), variant: 'stop', color: car.color, photo: p.photo }),
+          zIndexOffset: 450 + pIdx,
+        }).bindPopup(buildPointPopupHtml(p, `רכב ${carIdx + 1} · איסוף ${pIdx + 1}`, car.etas ? car.etas[pIdx + 1] : null));
+        markersLayer.addLayer(pm);
+        bounds.push([p.lat, p.lng]);
+      });
+    });
+
+    if (destination) {
+      const em = L.marker([destination.lat, destination.lng], {
+        icon: createMarkerIcon({ text: 'ס', variant: 'end', photo: destination.photo }),
+        zIndexOffset: 600,
+      }).bindPopup(buildPointPopupHtml(destination, 'יעד משותף', null));
+      markersLayer.addLayer(em);
+      bounds.push([destination.lat, destination.lng]);
+    }
+
+    if (bounds.length > 0) {
+      map.fitBounds(L.latLngBounds(bounds), { ...getViewportPadding(), maxZoom: 15 });
+    }
+  }
+
   function clearRoutes() {
     if (!map) return;
     routeLayer.clearLayers();
@@ -395,6 +460,7 @@ window.RouteApp = window.RouteApp || {};
     cancelPickMode,
     renderPoints,
     renderRoutes,
+    renderMultiCarRoutes,
     renderNavLeg,
     updateGpsMarker,
     clearNavOverlay,

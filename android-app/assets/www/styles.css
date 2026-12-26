@@ -2092,6 +2092,271 @@ button, input, select {
   to { opacity: 1; transform: translateY(0); }
 }
 
+/* ==================== SHARED CARPOOL & GROUPS ==================== */
+.tab-bar--4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.shared-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.shared-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.shared-card__header h2 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.shared-stats {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.rsvp-row {
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rsvp-row.is-not-going {
+  opacity: 0.55;
+}
+
+.rsvp-row__head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.rsvp-row__info {
+  flex: 1;
+  min-width: 0;
+}
+
+.rsvp-row__name {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.rsvp-row__addr {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rsvp-row__controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rsvp-chip {
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.rsvp-chip.is-going {
+  background: var(--start-soft);
+  border-color: #a7f3d0;
+  color: #047857;
+}
+
+.rsvp-chip.is-driver {
+  background: var(--accent-soft);
+  border-color: #bfdbfe;
+  color: var(--accent);
+}
+
+.seats-picker {
+  margin-right: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.seats-picker select {
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  border-radius: 7px;
+  padding: 2px 6px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.shared-cta-row {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.carpool-results {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.unassigned-banner {
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 9px 12px;
+  border-radius: 10px;
+}
+
+.btn-whatsapp-solid {
+  background: #15803d;
+  text-decoration: none;
+  height: 40px;
+  font-size: 13.5px;
+}
+
+.cars-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.car-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.car-card__title {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.car-card__meta {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.car-card__empty {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.car-stops {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.car-stops li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--surface-subtle);
+}
+
+.car-card__actions {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  gap: 6px;
+}
+
+.group-card {
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.group-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.group-card__name {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.group-card__meta {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.group-card__actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.group-members-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.group-member-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.group-member-pick small {
+  margin-right: auto;
+  color: var(--ink-muted);
+  font-size: 11px;
+}
+
 /* ==================== IN-APP TURN-BY-TURN NAVIGATION HUD ==================== */
 .app-root.is-navigating .sheet,
 .app-root.is-navigating .map-fab-group,
