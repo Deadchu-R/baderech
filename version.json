@@ -1,8 +1,8 @@
 {
-  "version": "1.0.9",
-  "versionCode": 10,
-  "apkUrl": "https://github.com/Deadchu-R/baderech/releases/download/v1.0.9/baderech.apk",
-  "sha256": "40fabbb4da37865d89784aa8015b6267e041e76886fd38d7f9e53dd64b5d9fba",
+  "version": "1.0.10",
+  "versionCode": 11,
+  "apkUrl": "https://github.com/Deadchu-R/baderech/releases/download/v1.0.10/baderech.apk",
+  "sha256": "3bce9c4cdad6ff3540078450d1243c85e6ff9f5d6f059929f26921f8a799c24f",
   "size": 248042,
-  "notes": "תיקון שגיאת 403 בכפתור העדכון:\n- מעבר לבדיקת version.json סטטית דרך CDN (ללא הגבלת 60 בקשות/שעה של GitHub API)\n- כולל את כל התכונות מ-v1.0.3 עד v1.0.8: קישורי Waze/Maps, כפתור פתח ב-Waze, פקקים חיים חינמיים (TomTom), הימנעות מכבישי אגרה (Valhalla), ותמונות פרופיל לחברים ומקומות"
+  "notes": "הבהרת כפתורי האופטימיזציה: 'פחות זמן' (דקות) לעומת 'פחות ק\"מ' (מרחק/דלק)."
 }

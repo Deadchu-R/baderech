@@ -585,7 +585,9 @@
     if (res.orderedStops.length <= 1) {
       noteEl.textContent = 'מסלול ישיר';
     } else if (res.originalOrderChanged) {
-      noteEl.textContent = `הסדר עודכן לדרך ה${res.metric === 'distance' ? 'קצרה' : 'מהירה'} ביותר`;
+      noteEl.textContent = res.metric === 'distance'
+        ? 'הסדר עודכן למרחק קצר יותר (פחות ק"מ)'
+        : 'הסדר עודכן לזמן נסיעה קצר יותר (פחות דק\')';
     } else {
       noteEl.textContent = 'הסדר הנוכחי הוא האופטימלי';
     }
