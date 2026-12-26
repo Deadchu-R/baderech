@@ -148,9 +148,10 @@ window.RouteApp = window.RouteApp || {};
     const cleanColor = safeColor(color);
     const safePhoto = app.storage.isSafePhotoDataUrl(photo) ? photo : '';
 
-    if (safePhoto && variant === 'stop') {
-      const ringStyle = cleanColor ? `style="border-color:${cleanColor};"` : '';
-      const badgeStyle = cleanColor ? `style="background:${cleanColor};"` : '';
+    if (safePhoto) {
+      const accentColor = variant === 'start' ? '#16a34a' : variant === 'end' ? '#dc2626' : cleanColor;
+      const ringStyle = accentColor ? `style="border-color:${accentColor};"` : '';
+      const badgeStyle = accentColor ? `style="background:${accentColor};"` : '';
       return L.divIcon({
         className: 'custom-pin-wrapper',
         html: `<div class="map-photo-pin" ${ringStyle}><img src="${safePhoto}" alt="" /><span class="map-photo-pin__num" ${badgeStyle}>${escapeHtml(text)}</span></div>`,
@@ -213,7 +214,7 @@ window.RouteApp = window.RouteApp || {};
 
     if (start) {
       const m = L.marker([start.lat, start.lng], {
-        icon: createMarkerIcon({ text: 'ה', variant: 'start' }),
+        icon: createMarkerIcon({ text: 'ה', variant: 'start', photo: start.photo }),
         zIndexOffset: 500,
       }).bindPopup(buildPointPopupHtml(start, 'נקודת התחלה', etas ? etas[0] : null));
       m.bindTooltip(start.label || start.name || 'התחלה', { direction: 'top', offset: [0, -32] });
@@ -237,7 +238,7 @@ window.RouteApp = window.RouteApp || {};
     if (end) {
       const endEta = etas && etas.length > (stops ? stops.length + 1 : 1) ? etas[etas.length - 1] : null;
       const m = L.marker([end.lat, end.lng], {
-        icon: createMarkerIcon({ text: 'ס', variant: 'end' }),
+        icon: createMarkerIcon({ text: 'ס', variant: 'end', photo: end.photo }),
         zIndexOffset: 500,
       }).bindPopup(buildPointPopupHtml(end, 'נקודת סיום', endEta));
       m.bindTooltip(end.label || end.name || 'סיום', { direction: 'top', offset: [0, -32] });

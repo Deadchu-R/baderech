@@ -144,7 +144,7 @@
                   type="text"
                   id="addStopInput"
                   class="composer-input"
-                  placeholder="עצירה, שם חבר, או קישור Waze / Maps"
+                  placeholder="הוסף עצירה, חבר, מקום או קישור..."
                   autocomplete="off"
                 />
                 <div class="autocomplete-list" id="addStopSuggestions" hidden></div>
@@ -295,13 +295,19 @@
                 type="text"
                 id="friendsSearchInput"
                 class="search-box__input"
-                placeholder="חיפוש חבר או כתובת"
+                placeholder="חיפוש חבר, מסעדה או כתובת"
               />
             </div>
             <button class="btn-cta btn-compact" id="addNewFriendBtn" type="button">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
               <span>הוסף</span>
             </button>
+          </div>
+
+          <div class="filter-chips" id="savedCategoryFilters" role="group" aria-label="סינון לפי סוג">
+            <button type="button" class="filter-chip is-active" data-filter="all">הכל</button>
+            <button type="button" class="filter-chip" data-filter="friend">חברים</button>
+            <button type="button" class="filter-chip" data-filter="place">מקומות</button>
           </div>
 
           <ul class="entity-list" id="friendsList"></ul>
@@ -311,7 +317,7 @@
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
             </div>
             <h3>אין כתובות שמורות</h3>
-            <p>שמור כתובות עם שמות של חברים כדי להוסיף אותם למסלול בלחיצה אחת.</p>
+            <p>שמור חברים ומקומות (מסעדות, עבודה, בית) עם תמונה וכתובת להוספה מהירה למסלול.</p>
             <button class="btn-outline" id="emptyAddFriendBtn" type="button">הוסף כתובת ראשונה</button>
           </div>
 
@@ -347,11 +353,11 @@
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
             <span class="tab-badge" id="friendsCountBadge" hidden>0</span>
           </span>
-          <span>חברים</span>
+          <span>מועדפים</span>
         </button>
         <button class="tab-bar__item" data-tab="history" role="tab" aria-selected="false" type="button">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
-          <span>שמורים</span>
+          <span>היסטוריה</span>
         </button>
       </nav>
     </aside>
@@ -369,6 +375,11 @@
       <form id="friendForm" class="modal__body">
         <input type="hidden" id="friendEditId" />
 
+        <div class="segmented" id="friendCategoryToggle" role="group" aria-label="סוג כתובת">
+          <button type="button" class="segmented__btn is-active" data-category="friend">חבר</button>
+          <button type="button" class="segmented__btn" data-category="place">מקום</button>
+        </div>
+
         <div class="avatar-editor">
           <div class="avatar-editor__preview" id="friendPhotoPreview"></div>
           <div class="avatar-editor__actions">
@@ -379,8 +390,8 @@
         </div>
 
         <div class="form-group">
-          <label for="friendNameInput">שם החבר או כינוי</label>
-          <input type="text" id="friendNameInput" class="field-input" placeholder='לדוגמה: דני, הבית, משרד' required />
+          <label for="friendNameInput" id="friendNameLabel">שם החבר או כינוי</label>
+          <input type="text" id="friendNameInput" class="field-input" placeholder="לדוגמה: דני, מאיה" required />
         </div>
 
         <div class="form-group">
@@ -408,7 +419,7 @@
             <input type="tel" id="friendPhoneInput" class="field-input" placeholder="050-0000000" dir="ltr" />
           </div>
           <div class="form-group">
-            <label for="friendNoteInput">הערה לאיסוף</label>
+            <label for="friendNoteInput" id="friendNoteLabel">הערה לאיסוף</label>
             <input type="text" id="friendNoteInput" class="field-input" placeholder="ליד הכניסה הראשית" />
           </div>
         </div>
@@ -506,7 +517,7 @@
           <button class="btn-outline" id="sharedSetStartBtn" type="button">הגדר כהתחלה</button>
           <button class="btn-cta" id="sharedAddStopBtn" type="button">הוסף כעצירת איסוף</button>
           <button class="btn-outline" id="sharedSetEndBtn" type="button">הגדר כיעד</button>
-          <button class="btn-outline" id="sharedSaveFriendBtn" type="button">שמור בספר חברים</button>
+          <button class="btn-outline" id="sharedSaveFriendBtn" type="button">שמור בחברים / מקומות</button>
         </div>
       </div>
     </div>

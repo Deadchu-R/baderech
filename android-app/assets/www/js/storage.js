@@ -53,10 +53,15 @@ window.RouteApp = window.RouteApp || {};
     return /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value);
   }
 
+  function isSafeCategory(value) {
+    return value === 'place' ? 'place' : 'friend';
+  }
+
   function addFriend(friendData) {
     const list = getFriends();
     const item = {
       id: generateId(),
+      category: isSafeCategory(friendData.category),
       name: (friendData.name || '').trim(),
       address: (friendData.address || '').trim(),
       lat: Number(friendData.lat),
@@ -80,10 +85,14 @@ window.RouteApp = window.RouteApp || {};
     const nextPhoto = updates.photo !== undefined
       ? (isSafePhotoDataUrl(updates.photo) ? updates.photo : '')
       : (list[idx].photo || '');
+    const nextCategory = updates.category !== undefined
+      ? isSafeCategory(updates.category)
+      : isSafeCategory(list[idx].category);
     list[idx] = {
       ...list[idx],
       ...updates,
       id,
+      category: nextCategory,
       lat: updates.lat !== undefined ? Number(updates.lat) : list[idx].lat,
       lng: updates.lng !== undefined ? Number(updates.lng) : list[idx].lng,
       photo: nextPhoto,
@@ -146,6 +155,7 @@ window.RouteApp = window.RouteApp || {};
 
       existing.push({
         id: generateId(),
+        category: isSafeCategory(raw.category),
         name,
         address: address || `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
         lat,
@@ -204,6 +214,7 @@ window.RouteApp = window.RouteApp || {};
     AVATAR_COLORS,
     generateId,
     pickColor,
+    isSafeCategory,
     isSafePhotoDataUrl,
     getFriends,
     addFriend,

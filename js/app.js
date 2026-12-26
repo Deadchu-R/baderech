@@ -14,6 +14,8 @@
     modalCoords: null,
     modalColor: storage.AVATAR_COLORS[0],
     modalPhoto: '',
+    modalCategory: 'friend',
+    savedFilter: 'all', // 'all' | 'friend' | 'place'
     sheetSnap: 'half', // 'peek' | 'half' | 'full'
     deferredInstallPrompt: null,
     pickedIndices: new Set(),
@@ -228,11 +230,12 @@
       const parts = [];
 
       friendMatches.forEach((f, idx) => {
+        const kindLabel = f.category === 'place' ? 'מקום' : 'חבר';
         parts.push(`
           <button type="button" class="ac-item" data-kind="friend" data-idx="${idx}">
             <span class="ac-avatar ac-avatar--friend" style="background:${safeColor(f.color)}">${avatarInnerHtml(f.name, f.photo)}</span>
             <span class="ac-text">
-              <span class="ac-title">${escapeHtml(f.name)} <span class="ac-tag">שמור</span></span>
+              <span class="ac-title">${escapeHtml(f.name)} <span class="ac-tag">${kindLabel}</span></span>
               <span class="ac-sub">${formatAddressHtml(f.address)}</span>
             </span>
           </button>
@@ -901,6 +904,8 @@
     const empty = $('friendsEmptyState');
 
     const filtered = state.friends.filter((f) => {
+      const cat = storage.isSafeCategory(f.category);
+      if (state.savedFilter !== 'all' && cat !== state.savedFilter) return false;
       if (!q) return true;
       return (
         f.name.toLowerCase().includes(q) ||
@@ -918,12 +923,21 @@
 
     empty.hidden = true;
     if (filtered.length === 0) {
-      list.innerHTML = '<div class="empty-inline">אין תוצאות לחיפוש</div>';
+      const emptyMsg = state.savedFilter === 'place'
+        ? 'אין עדיין מקומות שמורים. לחץ "+ הוסף" ובחר "מקום".'
+        : state.savedFilter === 'friend'
+          ? 'אין חברים תואמים.'
+          : 'אין תוצאות לחיפוש';
+      list.innerHTML = `<div class="empty-inline">${emptyMsg}</div>`;
       return;
     }
 
     list.innerHTML = filtered
       .map((f) => {
+        const isPlace = storage.isSafeCategory(f.category) === 'place';
+        const kindTag = isPlace
+          ? '<span class="kind-tag kind-tag--place">מקום</span>'
+          : '<span class="kind-tag">חבר</span>';
         const isStart = state.start && state.start.friendId === f.id;
         const isEnd = state.end && state.end.friendId === f.id;
         const isStop = state.stops.some((s) => s.friendId === f.id);
@@ -934,7 +948,7 @@
             <div class="friend-row__head">
               <div class="avatar" style="background:${safeColor(f.color)}">${avatarInnerHtml(f.name, f.photo)}</div>
               <div class="friend-row__info">
-                <div class="friend-row__name">${escapeHtml(f.name)}</div>
+                <div class="friend-row__name">${escapeHtml(f.name)}${kindTag}</div>
                 <div class="friend-row__addr">${formatAddressHtml(f.address)}</div>
                 ${extras ? `<div class="friend-row__extra">${escapeHtml(extras)}</div>` : ''}
               </div>
@@ -1039,11 +1053,28 @@
     }
   }
 
+  function syncModalCategoryUi() {
+    const isPlace = state.modalCategory === 'place';
+    document.querySelectorAll('#friendCategoryToggle .segmented__btn').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.category === state.modalCategory);
+    });
+    $('friendNameLabel').textContent = isPlace ? 'שם המקום' : 'שם החבר או כינוי';
+    $('friendNameInput').placeholder = isPlace ? 'לדוגמה: מסעדה, בית, משרד' : 'לדוגמה: דני, מאיה';
+    $('friendNoteLabel').textContent = isPlace ? 'הערה למקום' : 'הערה לאיסוף';
+    $('friendNoteInput').placeholder = isPlace ? 'חניה, שעות פתיחה או קוד כניסה' : 'ליד הכניסה הראשית';
+    $('friendModalTitle').textContent = $('friendEditId').value
+      ? (isPlace ? 'עריכת מקום' : 'עריכת חבר')
+      : (isPlace ? 'מקום חדש' : 'חבר חדש');
+  }
+
   function openFriendModal(friend = null, presetLocation = null) {
     $('friendModal').hidden = false;
     $('friendEditId').value = friend ? friend.id : '';
-    $('friendModalTitle').textContent = friend ? 'עריכת כתובת' : 'כתובת חדשה';
     $('saveFriendSubmitBtn').textContent = friend ? 'עדכן' : 'שמור';
+
+    state.modalCategory = friend
+      ? storage.isSafeCategory(friend.category)
+      : (state.savedFilter === 'place' ? 'place' : 'friend');
 
     $('friendNameInput').value = friend ? friend.name : '';
     $('friendAddressInput').value = friend
@@ -1064,6 +1095,7 @@
         ? { lat: presetLocation.lat, lng: presetLocation.lng }
         : null;
 
+    syncModalCategoryUi();
     renderColorPalette();
     renderModalPhotoPreview();
     updateModalCoordsHint();
@@ -1101,6 +1133,7 @@
     }
 
     const payload = {
+      category: state.modalCategory,
       name,
       address: addressText,
       lat: state.modalCoords.lat,
@@ -1798,6 +1831,21 @@
       if (e.target === $('friendModal')) closeFriendModal();
     });
     $('friendForm').addEventListener('submit', handleFriendFormSubmit);
+    document.querySelectorAll('#friendCategoryToggle .segmented__btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.modalCategory = storage.isSafeCategory(btn.dataset.category);
+        syncModalCategoryUi();
+      });
+    });
+    document.querySelectorAll('#savedCategoryFilters .filter-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.savedFilter = btn.dataset.filter;
+        document.querySelectorAll('#savedCategoryFilters .filter-chip').forEach((b) =>
+          b.classList.toggle('is-active', b.dataset.filter === state.savedFilter)
+        );
+        renderFriendsList();
+      });
+    });
     $('friendNameInput').addEventListener('input', renderModalPhotoPreview);
     $('chooseFriendPhotoBtn').addEventListener('click', () => $('friendPhotoInput').click());
     $('removeFriendPhotoBtn').addEventListener('click', () => {
