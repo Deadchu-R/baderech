@@ -20,7 +20,9 @@ window.RouteApp = window.RouteApp || {};
     showTraffic: false,
     avoidTolls: false,
     departureTime: '',
+    tomtomMode: 'key', // 'key' | 'proxy'
     tomtomApiKey: '',
+    tomtomProxyUrl: '',
   };
 
   function safeParse(raw, fallback) {

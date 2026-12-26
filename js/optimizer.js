@@ -205,8 +205,33 @@ window.RouteApp = window.RouteApp || {};
     return true;
   }
 
-  async function fetchTomTomMatrix(points, apiKey, departAt = 'now', avoidTolls = false) {
-    const url = `${TOMTOM_BASE}/routing/matrix/2?key=${encodeURIComponent(apiKey)}`;
+  function normalizeProxyUrl(rawUrl) {
+    const val = String(rawUrl || '').trim().replace(/\/+$/, '');
+    if (!val) return '';
+    try {
+      const u = new URL(val);
+      if (u.protocol !== 'https:') return '';
+      return u.origin + u.pathname.replace(/\/+$/, '');
+    } catch {
+      return '';
+    }
+  }
+
+  async function validateTomTomProxy(proxyUrl) {
+    const base = normalizeProxyUrl(proxyUrl);
+    if (!base) throw new Error('הזן כתובת HTTPS תקינה של ה-Worker');
+    const res = await fetch(`${base}/health`);
+    if (!res.ok) throw new Error(`שגיאה בחיבור לפרוקסי (${res.status})`);
+    const json = await res.json().catch(() => ({}));
+    if (!json.ok) throw new Error('תגובת פרוקסי לא תקינה');
+    return base;
+  }
+
+  async function fetchTomTomMatrix(points, { apiKey = '', proxyUrl = '' }, departAt = 'now', avoidTolls = false) {
+    const cleanProxy = normalizeProxyUrl(proxyUrl);
+    const url = cleanProxy
+      ? `${cleanProxy}/matrix`
+      : `${TOMTOM_BASE}/routing/matrix/2?key=${encodeURIComponent(apiKey)}`;
     const options = {
       departAt,
       traffic: departAt === 'now' ? 'live' : 'historical',
@@ -277,20 +302,26 @@ window.RouteApp = window.RouteApp || {};
     }
   }
 
-  async function fetchTomTomRoute(orderedPoints, apiKey, departAt = 'now', avoidTolls = false) {
+  async function fetchTomTomRoute(orderedPoints, { apiKey = '', proxyUrl = '' }, departAt = 'now', avoidTolls = false) {
+    const cleanProxy = normalizeProxyUrl(proxyUrl);
     const locations = orderedPoints.map((p) => `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`).join(':');
-    const params = new URLSearchParams({
-      key: apiKey,
-      traffic: 'true',
-      travelMode: 'car',
-      routeType: 'fastest',
-      departAt,
-      computeTravelTimeFor: 'all',
-    });
-    if (avoidTolls) {
-      params.set('avoid', 'tollRoads');
+    let url;
+    if (cleanProxy) {
+      const p = new URLSearchParams({ locations, departAt });
+      if (avoidTolls) p.set('avoid', 'tollRoads');
+      url = `${cleanProxy}/route?${p.toString()}`;
+    } else {
+      const params = new URLSearchParams({
+        key: apiKey,
+        traffic: 'true',
+        travelMode: 'car',
+        routeType: 'fastest',
+        departAt,
+        computeTravelTimeFor: 'all',
+      });
+      if (avoidTolls) params.set('avoid', 'tollRoads');
+      url = `${TOMTOM_BASE}/routing/1/calculateRoute/${locations}/json?${params.toString()}`;
     }
-    const url = `${TOMTOM_BASE}/routing/1/calculateRoute/${locations}/json?${params.toString()}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 11000);
 
@@ -590,6 +621,7 @@ window.RouteApp = window.RouteApp || {};
     end,
     metric = 'duration',
     tomtomApiKey = '',
+    tomtomProxyUrl = '',
     departureTime = '',
     avoidTolls = false,
   }) {
@@ -601,11 +633,14 @@ window.RouteApp = window.RouteApp || {};
     const k = cleanStops.length;
     const allPoints = [start, ...cleanStops, end];
     const cleanKey = String(tomtomApiKey || '').trim();
+    const cleanProxy = normalizeProxyUrl(tomtomProxyUrl);
+    const hasTomTom = !!(cleanProxy || cleanKey);
+    const ttAuth = { apiKey: cleanKey, proxyUrl: cleanProxy };
     const departAt = buildDepartAtIso(departureTime);
 
     async function fetchRoutePreferred(pts) {
-      if (cleanKey) {
-        const tt = await fetchTomTomRoute(pts, cleanKey, departAt, avoidTolls);
+      if (hasTomTom) {
+        const tt = await fetchTomTomRoute(pts, ttAuth, departAt, avoidTolls);
         if (tt) return { ...tt, hasToll: false };
       }
       // Prefer Valhalla (free OpenStreetMap routing with real toll avoidance & has_toll flag!)
@@ -643,8 +678,8 @@ window.RouteApp = window.RouteApp || {};
 
     // Matrix priority: TomTom (live traffic + avoidTolls) -> Valhalla (free avoidTolls) -> OSRM (free fallback)
     let matrix = null;
-    if (cleanKey) {
-      matrix = await fetchTomTomMatrix(allPoints, cleanKey, departAt, avoidTolls);
+    if (hasTomTom) {
+      matrix = await fetchTomTomMatrix(allPoints, ttAuth, departAt, avoidTolls);
     }
     if (!matrix) {
       matrix = await fetchValhallaMatrix(allPoints, avoidTolls);
@@ -767,6 +802,8 @@ window.RouteApp = window.RouteApp || {};
     optimizeRoute,
     fetchValhallaRoute,
     validateTomTomKey,
+    validateTomTomProxy,
+    normalizeProxyUrl,
     formatDuration,
     formatDistance,
     computeEtas,

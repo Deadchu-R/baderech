@@ -1,8 +1,8 @@
 {
-  "version": "1.1.1",
-  "versionCode": 13,
-  "apkUrl": "https://github.com/Deadchu-R/baderech/releases/download/v1.1.1/baderech.apk",
-  "sha256": "3702eb7f30e06fb5ccaba942a76273c5c79183bac1cda738ba17fd88c09ba8af",
-  "size": 256306,
-  "notes": "מפתח חתימה חדש עם סיסמה רנדומלית חזקה (38 תווים, PKCS12, RSA 2048-bit). התקנה חד-פעמית (להסיר גרסה קודמת אם מותקנת)."
+  "version": "1.2.0",
+  "versionCode": 14,
+  "apkUrl": "https://github.com/Deadchu-R/baderech/releases/download/v1.2.0/baderech.apk",
+  "sha256": "811a29883b2852f45de5b67e52ff8a15633dfa66514d3839d1db8fe62fa9a925",
+  "size": 260402,
+  "notes": "שיתוף קל ובטוח של פקקים חיים (TomTom) לחברים:\n- נוספה לשונית **שרת פרוקסי (לחברים)** — תמיכה מלאה ב-Cloudflare Worker חינמי שמסתיר את מפתח ה-TomTom לגמרי (100,000 בקשות/יום, 0 ₪)\n- נוסף קוד **cloudflare-worker/worker.js** מוכן להעתקה והדבקה\n- כפתור **העתק קישור הפעלה מהיר לחבר** (`#traffic=...` שלא נשמר בלוגים של שרתים) + תמיכה ב-Share → בדרך באנדרואיד"
 }

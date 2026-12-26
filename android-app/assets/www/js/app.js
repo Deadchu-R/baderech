@@ -500,7 +500,8 @@
         stops: state.stops,
         end: state.end,
         metric: state.settings.metric,
-        tomtomApiKey: state.settings.tomtomApiKey || '',
+        tomtomApiKey: state.settings.tomtomMode === 'proxy' ? '' : (state.settings.tomtomApiKey || ''),
+        tomtomProxyUrl: state.settings.tomtomMode === 'proxy' ? (state.settings.tomtomProxyUrl || '') : '',
         departureTime: state.settings.departureTime || '',
         avoidTolls: !!state.settings.avoidTolls,
       });
@@ -786,6 +787,10 @@
       async onText(rawText) {
         const text = String(rawText || '').trim().slice(0, 500);
         if (!text) return;
+        // Handle one-tap traffic setup link shared from a friend!
+        if (tryImportTrafficSetupFromText(text)) {
+          return;
+        }
         showToast('מעבד מיקום שהתקבל...');
         try {
           const parsed = geocoder.parseMapLink(text);
@@ -1519,27 +1524,117 @@
   }
 
   /* ======================== LIVE TRAFFIC SETTINGS ======================== */
-  function setupTrafficSettings() {
-    const syncTrafficUi = () => {
-      const hasKey = !!(state.settings.tomtomApiKey && state.settings.tomtomApiKey.trim());
-      $('trafficStatusDot').hidden = !hasKey;
-      $('trafficLayerToggle').checked = !!(hasKey && state.settings.showTraffic);
-      const statusEl = $('trafficKeyStatus');
-      if (hasKey) {
-        statusEl.textContent = 'מפתח שמור מקומית · פקקים בזמן אמת פעילים (TomTom).';
-        statusEl.classList.add('is-valid');
-      } else {
-        statusEl.textContent = 'כרגע פועל במצב חינמי ללא פקקים חיים (OSRM).';
-        statusEl.classList.remove('is-valid');
+  function hasActiveTrafficConfig() {
+    return !!(
+      (state.settings.tomtomProxyUrl && state.settings.tomtomProxyUrl.trim()) ||
+      (state.settings.tomtomApiKey && state.settings.tomtomApiKey.trim())
+    );
+  }
+
+  function applyTrafficConfig(config) {
+    if (config.proxy) {
+      const cleanProxy = optimizer.normalizeProxyUrl(config.proxy);
+      if (!cleanProxy) return false;
+      state.settings = storage.saveSettings({
+        tomtomMode: 'proxy',
+        tomtomProxyUrl: cleanProxy,
+        showTraffic: true,
+      });
+      return true;
+    }
+    if (config.key) {
+      const cleanKey = String(config.key).trim();
+      if (!cleanKey || cleanKey.length > 128) return false;
+      state.settings = storage.saveSettings({
+        tomtomMode: 'key',
+        tomtomApiKey: cleanKey,
+        showTraffic: true,
+      });
+      return true;
+    }
+    return false;
+  }
+
+  function tryImportTrafficSetupFromText(text) {
+    const match = String(text || '').match(/#traffic=([a-zA-Z0-9\-_.:/%]+)/);
+    if (!match) return false;
+    try {
+      const params = new URLSearchParams(decodeURIComponent(match[1]));
+      const proxy = params.get('proxy') || '';
+      const key = params.get('key') || '';
+      if (!proxy && !key) return false;
+      const label = proxy ? `שרת הפרוקסי (${proxy})` : 'מפתח TomTom משותף';
+      if (confirm(`להפעיל פקקים בזמן אמת דרך ${label}?`)) {
+        if (applyTrafficConfig({ proxy, key })) {
+          syncTrafficUiGlobal();
+          showToast('פקקים בזמן אמת הופעלו בהצלחה', 'success');
+          if (state.start && state.end && state.result) runOptimization();
+        }
       }
-      map.setTrafficOverlay(state.settings.showTraffic, state.settings.tomtomApiKey);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  let syncTrafficUiGlobal = () => {};
+
+  function setupTrafficSettings() {
+    let activeMode = state.settings.tomtomMode === 'proxy' || (state.settings.tomtomProxyUrl && !state.settings.tomtomApiKey)
+      ? 'proxy'
+      : 'key';
+
+    const syncModePanes = () => {
+      document.querySelectorAll('#trafficModeToggle .segmented__btn').forEach((b) =>
+        b.classList.toggle('is-active', b.dataset.mode === activeMode)
+      );
+      $('trafficKeyPane').hidden = activeMode !== 'key';
+      $('trafficProxyPane').hidden = activeMode !== 'proxy';
     };
 
+    const syncTrafficUi = () => {
+      const hasConfig = hasActiveTrafficConfig();
+      const usingProxy = !!(state.settings.tomtomProxyUrl && state.settings.tomtomProxyUrl.trim());
+      $('trafficStatusDot').hidden = !hasConfig;
+      $('trafficLayerToggle').checked = !!(hasConfig && state.settings.showTraffic);
+      $('copyTrafficInviteBtn').hidden = !hasConfig;
+
+      const statusEl = $('trafficKeyStatus');
+      if (usingProxy) {
+        statusEl.textContent = 'פקקים חיים פעילים דרך שרת פרוקסי (ללא חשיפת מפתח).';
+        statusEl.classList.add('is-valid');
+      } else if (state.settings.tomtomApiKey) {
+        statusEl.textContent = 'מפתח TomTom שמור מקומית · פקקים בזמן אמת פעילים.';
+        statusEl.classList.add('is-valid');
+      } else {
+        statusEl.textContent = 'כרגע פועל במצב חינמי ללא פקקים חיים (Valhalla / OSRM).';
+        statusEl.classList.remove('is-valid');
+      }
+      map.setTrafficOverlay(
+        state.settings.showTraffic,
+        state.settings.tomtomApiKey,
+        state.settings.tomtomProxyUrl
+      );
+      syncModePanes();
+    };
+    syncTrafficUiGlobal = syncTrafficUi;
+
     const openModal = () => {
+      activeMode = state.settings.tomtomMode === 'proxy' || (state.settings.tomtomProxyUrl && !state.settings.tomtomApiKey)
+        ? 'proxy'
+        : 'key';
       $('tomtomKeyInput').value = state.settings.tomtomApiKey || '';
+      $('tomtomProxyInput').value = state.settings.tomtomProxyUrl || '';
       syncTrafficUi();
       $('trafficModal').hidden = false;
     };
+
+    document.querySelectorAll('#trafficModeToggle .segmented__btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeMode = btn.dataset.mode;
+        syncModePanes();
+      });
+    });
 
     $('trafficSettingsBtn').addEventListener('click', openModal);
     $('routeSourceBadge').addEventListener('click', openModal);
@@ -1549,53 +1644,96 @@
     });
 
     $('saveTomtomKeyBtn').addEventListener('click', async () => {
-      const key = $('tomtomKeyInput').value.trim();
       const btn = $('saveTomtomKeyBtn');
       const statusEl = $('trafficKeyStatus');
-      if (!key) {
-        showToast('הזן מפתח TomTom או לחץ "הסר מפתח"', 'error');
-        return;
-      }
       btn.disabled = true;
       btn.textContent = 'בודק...';
-      statusEl.textContent = 'מאמת מפתח מול TomTom...';
       statusEl.classList.remove('is-valid');
+
       try {
-        await optimizer.validateTomTomKey(key);
-        state.settings = storage.saveSettings({ tomtomApiKey: key, showTraffic: true });
+        if (activeMode === 'proxy') {
+          const rawUrl = $('tomtomProxyInput').value.trim();
+          if (!rawUrl) throw new Error('הזן כתובת HTTPS של ה-Cloudflare Worker');
+          statusEl.textContent = 'בודק חיבור לפרוקסי...';
+          const cleanProxy = await optimizer.validateTomTomProxy(rawUrl);
+          state.settings = storage.saveSettings({
+            tomtomMode: 'proxy',
+            tomtomProxyUrl: cleanProxy,
+            showTraffic: true,
+          });
+        } else {
+          const key = $('tomtomKeyInput').value.trim();
+          if (!key) throw new Error('הזן מפתח TomTom או עבור ללשונית "שרת פרוקסי"');
+          statusEl.textContent = 'מאמת מפתח מול TomTom...';
+          await optimizer.validateTomTomKey(key);
+          state.settings = storage.saveSettings({
+            tomtomMode: 'key',
+            tomtomApiKey: key,
+            tomtomProxyUrl: '',
+            showTraffic: true,
+          });
+        }
         syncTrafficUi();
         $('trafficModal').hidden = true;
         showToast('פקקים בזמן אמת הופעלו', 'success');
-        if (state.start && state.end && state.result) {
-          runOptimization();
-        }
+        if (state.start && state.end && state.result) runOptimization();
       } catch (err) {
-        statusEl.textContent = err.message || 'מפתח לא תקין';
-        showToast(err.message || 'מפתח לא תקין', 'error');
+        statusEl.textContent = err.message || 'שגיאה באימות';
+        showToast(err.message || 'שגיאה באימות', 'error');
       } finally {
         btn.disabled = false;
         btn.textContent = 'בדוק ושמור';
       }
     });
 
+    $('copyTrafficInviteBtn').addEventListener('click', async () => {
+      const usingProxy = !!(state.settings.tomtomProxyUrl && state.settings.tomtomProxyUrl.trim());
+      const payload = usingProxy
+        ? `proxy=${encodeURIComponent(state.settings.tomtomProxyUrl.trim())}`
+        : `key=${encodeURIComponent(state.settings.tomtomApiKey.trim())}`;
+      // URL fragment (#traffic=...) keeps the value out of HTTP server logs
+      const inviteUrl = `https://www.roeetal.com/baderech/#traffic=${encodeURIComponent(payload)}`;
+      try {
+        await navigator.clipboard.writeText(inviteUrl);
+        showToast(
+          usingProxy
+            ? 'קישור הפעלה בטוח הועתק (ללא חשיפת המפתח)'
+            : 'קישור הפעלה מהיר הועתק לחבר',
+          'success'
+        );
+      } catch {
+        showToast('לא ניתן להעתיק אוטומטית', 'error');
+      }
+    });
+
     $('clearTomtomKeyBtn').addEventListener('click', () => {
-      state.settings = storage.saveSettings({ tomtomApiKey: '', showTraffic: false });
+      state.settings = storage.saveSettings({ tomtomApiKey: '', tomtomProxyUrl: '', showTraffic: false });
       $('tomtomKeyInput').value = '';
+      $('tomtomProxyInput').value = '';
       syncTrafficUi();
-      showToast('המפתח הוסר — חזרנו למצב OSRM החינמי');
+      showToast('ההגדרה הוסרה — חזרנו למצב החינמי ללא פקקים');
       if (state.start && state.end && state.result) runOptimization();
     });
 
     $('trafficLayerToggle').addEventListener('change', (e) => {
       const wantOn = e.target.checked;
-      if (wantOn && !state.settings.tomtomApiKey) {
+      if (wantOn && !hasActiveTrafficConfig()) {
         e.target.checked = false;
         openModal();
         return;
       }
       state.settings = storage.saveSettings({ showTraffic: wantOn });
-      map.setTrafficOverlay(wantOn, state.settings.tomtomApiKey);
+      map.setTrafficOverlay(wantOn, state.settings.tomtomApiKey, state.settings.tomtomProxyUrl);
     });
+
+    // Check URL hash (#traffic=...) on launch and immediately strip it from address bar
+    if (window.location.hash && window.location.hash.includes('#traffic=')) {
+      const hashCopy = window.location.hash;
+      try {
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+      } catch {}
+      setTimeout(() => tryImportTrafficSetupFromText(hashCopy), 400);
+    }
 
     syncTrafficUi();
   }

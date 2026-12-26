@@ -113,22 +113,23 @@ window.RouteApp = window.RouteApp || {};
     }
   }
 
-  function setTrafficOverlay(enabled, apiKey) {
+  function setTrafficOverlay(enabled, apiKey, proxyUrl = '') {
     if (!map) return;
     if (trafficOverlayLayer) {
       map.removeLayer(trafficOverlayLayer);
       trafficOverlayLayer = null;
     }
+    const cleanProxy = String(proxyUrl || '').trim().replace(/\/+$/, '');
     const cleanKey = String(apiKey || '').trim();
-    if (!enabled || !cleanKey) return;
-    trafficOverlayLayer = L.tileLayer(
-      `https://api.tomtom.com/traffic/map/4/tile/flow/relative/{z}/{x}/{y}.png?key=${encodeURIComponent(cleanKey)}`,
-      {
-        maxZoom: 20,
-        opacity: 0.72,
-        attribution: '&copy; TomTom Traffic',
-      }
-    ).addTo(map);
+    if (!enabled || (!cleanProxy && !cleanKey)) return;
+    const tileUrl = cleanProxy
+      ? `${cleanProxy}/traffic-tile/{z}/{x}/{y}.png`
+      : `https://api.tomtom.com/traffic/map/4/tile/flow/relative/{z}/{x}/{y}.png?key=${encodeURIComponent(cleanKey)}`;
+    trafficOverlayLayer = L.tileLayer(tileUrl, {
+      maxZoom: 20,
+      opacity: 0.72,
+      attribution: '&copy; TomTom Traffic',
+    }).addTo(map);
   }
 
   function setPickCursor(active) {

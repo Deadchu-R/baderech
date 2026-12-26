@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://server.arcgisonline.com https://api.tomtom.com; connect-src 'self' https://nominatim.openstreetmap.org https://router.project-osrm.org https://valhalla1.openstreetmap.de https://api.tomtom.com; object-src 'none'; base-uri 'self'; form-action 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://server.arcgisonline.com https://api.tomtom.com https://*.workers.dev; connect-src 'self' https://nominatim.openstreetmap.org https://router.project-osrm.org https://valhalla1.openstreetmap.de https://api.tomtom.com https://*.workers.dev; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <title>בדרך — תכנון איסוף חברים</title>
   <meta name="description" content="תכנון מסלול אופטימלי לאסיפת חברים עם ספר כתובות שמורות וניווט ישיר ב-Google Maps ו-Waze." />
   <meta name="theme-color" content="#0F172A" />
@@ -508,30 +508,47 @@
         </button>
       </div>
       <div class="modal__body">
-        <p class="traffic-desc">
-          כדי לזהות פקקים מראש ולשנות את סדר האיסוף בהתאם (כולל שכבת כבישים ירוק/כתום/אדום במפה), אפשר לחבר מפתח <strong>TomTom חינמי</strong> — <strong>ללא כרטיס אשראי</strong> (20,000 בקשות חינם בחודש).
-        </p>
-        <div class="install-steps">
-          <div class="install-step">
-            <span class="install-step__num">1</span>
-            <span>נרשמים בחינם ב-<a href="https://developer.tomtom.com/" target="_blank" rel="noopener noreferrer" dir="ltr">developer.tomtom.com</a></span>
+        <div class="segmented" id="trafficModeToggle" role="group" aria-label="שיטת חיבור לפקקים">
+          <button type="button" class="segmented__btn is-active" data-mode="key">מפתח אישי</button>
+          <button type="button" class="segmented__btn" data-mode="proxy">שרת פרוקסי (לחברים)</button>
+        </div>
+
+        <div id="trafficKeyPane">
+          <p class="traffic-desc">
+            חבר מפתח <strong>TomTom חינמי</strong> — <strong>ללא כרטיס אשראי</strong> (20,000 בקשות בחודש):
+          </p>
+          <div class="install-steps">
+            <div class="install-step">
+              <span class="install-step__num">1</span>
+              <span>היכנס ל-<a href="https://my.tomtom.com/keys" target="_blank" rel="noopener noreferrer" dir="ltr">my.tomtom.com/keys</a></span>
+            </div>
+            <div class="install-step">
+              <span class="install-step__num">2</span>
+              <span>העתק את המפתח והדבק כאן (נשמר <strong>מקומית בלבד</strong>).</span>
+            </div>
           </div>
-          <div class="install-step">
-            <span class="install-step__num">2</span>
-            <span>יוצרים אפליקציה ומעתיקים את ה-API Key.</span>
-          </div>
-          <div class="install-step">
-            <span class="install-step__num">3</span>
-            <span>מדביקים כאן. המפתח נשמר <strong>מקומית במכשיר שלך בלבד</strong>.</span>
+          <div class="form-group" style="margin-top:8px;">
+            <label for="tomtomKeyInput">TomTom API Key</label>
+            <input type="password" id="tomtomKeyInput" class="field-input" placeholder="הדבק מפתח TomTom כאן..." dir="ltr" autocomplete="off" />
           </div>
         </div>
-        <div class="form-group">
-          <label for="tomtomKeyInput">TomTom API Key</label>
-          <input type="password" id="tomtomKeyInput" class="field-input" placeholder="הדבק מפתח TomTom כאן..." dir="ltr" autocomplete="off" />
-          <div class="coords-hint" id="trafficKeyStatus">כרגע פועל במצב חינמי ללא פקקים חיים (OSRM).</div>
+
+        <div id="trafficProxyPane" hidden>
+          <p class="traffic-desc">
+            מומלץ כשמשתפים את האפליקציה עם חברים: מפתח ה-TomTom נשאר מוסתר בתוך <strong>Cloudflare Worker</strong> חינמי (100,000 בקשות/יום), והחברים מקבלים פקקים בלי להירשם.
+          </p>
+          <div class="form-group" style="margin-top:8px;">
+            <label for="tomtomProxyInput">כתובת Cloudflare Worker (HTTPS)</label>
+            <input type="url" id="tomtomProxyInput" class="field-input" placeholder="https://baderech-traffic-proxy.xxx.workers.dev" dir="ltr" autocomplete="off" />
+          </div>
         </div>
+
+        <div class="coords-hint" id="trafficKeyStatus">כרגע פועל במצב חינמי ללא פקקים חיים (Valhalla / OSRM).</div>
+
+        <button class="btn-outline" id="copyTrafficInviteBtn" type="button" hidden>העתק קישור הפעלה מהיר לחבר</button>
+
         <div class="modal__footer">
-          <button class="btn-outline" id="clearTomtomKeyBtn" type="button">הסר מפתח</button>
+          <button class="btn-outline" id="clearTomtomKeyBtn" type="button">הסר הגדרה</button>
           <button class="btn-cta btn-compact" id="saveTomtomKeyBtn" type="button">בדוק ושמור</button>
         </div>
       </div>
