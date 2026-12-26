@@ -1,7 +1,6 @@
 name = "baderech-traffic-proxy"
 main = "worker.js"
 compatibility_date = "2025-01-01"
-
-[vars]
-# Optional: restrict allowed browser/APK origins (comma-separated)
-# ALLOWED_ORIGINS = "https://www.roeetal.com,https://appassets.androidplatform.net"
+keep_vars = true
+# Note: Bindings (BADERECH_KV) and Secrets (TOMTOM_API_KEY) + ALLOWED_ORIGINS
+# are managed safely inside the Cloudflare Dashboard (not committed to public GitHub).
