@@ -2,5 +2,9 @@ name = "baderech-traffic-proxy"
 main = "worker.js"
 compatibility_date = "2025-01-01"
 keep_vars = true
-# Note: Bindings (BADERECH_KV) and Secrets (TOMTOM_API_KEY) + ALLOWED_ORIGINS
-# are managed safely inside the Cloudflare Dashboard (not committed to public GitHub).
+
+[[kv_namespaces]]
+binding = "BADERECH_KV"
+id = "233b384a33374a0692291025c12685e9"
+
+# Secrets (TOMTOM_API_KEY) and ALLOWED_ORIGINS remain strictly in Cloudflare Dashboard.
