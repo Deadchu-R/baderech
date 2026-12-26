@@ -1,0 +1,8 @@
+{
+  "version": "1.0.9",
+  "versionCode": 10,
+  "apkUrl": "https://github.com/Deadchu-R/baderech/releases/download/v1.0.9/baderech.apk",
+  "sha256": "40fabbb4da37865d89784aa8015b6267e041e76886fd38d7f9e53dd64b5d9fba",
+  "size": 248042,
+  "notes": "תיקון שגיאת 403 בכפתור העדכון:\n- מעבר לבדיקת version.json סטטית דרך CDN (ללא הגבלת 60 בקשות/שעה של GitHub API)\n- כולל את כל התכונות מ-v1.0.3 עד v1.0.8: קישורי Waze/Maps, כפתור פתח ב-Waze, פקקים חיים חינמיים (TomTom), הימנעות מכבישי אגרה (Valhalla), ותמונות פרופיל לחברים ומקומות"
+}

@@ -29,12 +29,17 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Secure in-app updater bound strictly to Deadchu-R/baderech GitHub Releases.
- * - Accepts HTTPS URLs only from github.com/Deadchu-R/baderech/releases/download/
- * - Verifies SHA-256 checksum when published in release notes
- * - Installs via Android PackageInstaller (enforces matching package name + RSA signature + higher versionCode)
+ * Secure in-app updater bound strictly to Deadchu-R/baderech.
+ * Primary source: static version.json on GitHub Pages & raw.githubusercontent.com (no 60/hr API 403 limit!)
+ * Fallback source: GitHub Releases API.
+ * Security: HTTPS only, pinned download URL prefix, SHA-256 verification, versionCode anti-downgrade,
+ * package name match, and Android OS RSA signature enforcement.
  */
 public class UpdateManager {
+    private static final String[] VERSION_MANIFEST_URLS = new String[]{
+        "https://www.roeetal.com/baderech/version.json",
+        "https://raw.githubusercontent.com/Deadchu-R/baderech/main/version.json",
+    };
     private static final String LATEST_RELEASE_API = "https://api.github.com/repos/Deadchu-R/baderech/releases/latest";
     private static final String ALLOWED_DOWNLOAD_PREFIX = "https://github.com/Deadchu-R/baderech/releases/download/";
     private static final int MAX_APK_BYTES = 25 * 1024 * 1024; // 25 MB safety cap
@@ -64,48 +69,109 @@ public class UpdateManager {
         }
     }
 
+    private String fetchHttpsText(String urlStr, String acceptHeader) throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            URL currentUrl = new URL(urlStr);
+            int redirects = 0;
+            while (true) {
+                if (!"https".equalsIgnoreCase(currentUrl.getProtocol())) {
+                    throw new SecurityException("Blocked non-HTTPS URL");
+                }
+                conn = (HttpURLConnection) currentUrl.openConnection();
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(10000);
+                conn.setReadTimeout(12000);
+                conn.setUseCaches(false);
+                conn.setRequestProperty("Accept", acceptHeader);
+                conn.setRequestProperty("Cache-Control", "no-cache");
+                conn.setRequestProperty("User-Agent", "BaderechAndroid/" + getAppVersion());
+                int code = conn.getResponseCode();
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    if (++redirects > 4) throw new SecurityException("Too many redirects");
+                    String loc = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    if (loc == null) throw new SecurityException("Missing redirect target");
+                    currentUrl = new URL(currentUrl, loc);
+                    continue;
+                }
+                if (code != 200) {
+                    throw new IllegalStateException("HTTP " + code);
+                }
+                break;
+            }
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    sb.append(line);
+                }
+            }
+            return sb.toString();
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private boolean isValidApkUrl(String candidate) {
+        return candidate != null
+            && candidate.startsWith(ALLOWED_DOWNLOAD_PREFIX)
+            && candidate.toLowerCase(Locale.ROOT).endsWith(".apk");
+    }
+
+    private void handleCandidateUpdate(String latestVersion, String apkUrl, String expectedSha, String notes, long apkSize) {
+        String currentVersion = getAppVersion();
+        if (compareVersions(latestVersion, currentVersion) <= 0) {
+            verifiedApkUrl = null;
+            verifiedSha256 = null;
+            verifiedVersion = null;
+            emitStatus("up_to_date", "הגרסה שלך מעודכנת", currentVersion, "", 0, 0);
+            return;
+        }
+        if (!isValidApkUrl(apkUrl)) {
+            emitStatus("error", "כתובת קובץ העדכון אינה תקינה", latestVersion, "", 0, 0);
+            return;
+        }
+        String cleanSha = expectedSha != null && expectedSha.matches("[a-fA-F0-9]{64}")
+            ? expectedSha.toLowerCase(Locale.ROOT)
+            : null;
+        verifiedApkUrl = apkUrl;
+        verifiedSha256 = cleanSha;
+        verifiedVersion = latestVersion;
+        emitStatus("available", "גרסה חדשה זמינה", latestVersion, notes, apkSize, 0);
+    }
+
     @JavascriptInterface
     public void checkForUpdate() {
         new Thread(() -> {
-            HttpURLConnection conn = null;
-            try {
-                URL url = new URL(LATEST_RELEASE_API);
-                conn = (HttpURLConnection) url.openConnection();
-                conn.setRequestMethod("GET");
-                conn.setConnectTimeout(10000);
-                conn.setReadTimeout(12000);
-                conn.setRequestProperty("Accept", "application/vnd.github+json");
-                conn.setRequestProperty("User-Agent", "BaderechAndroid/" + getAppVersion());
-
-                int code = conn.getResponseCode();
-                if (code != 200) {
-                    emitStatus("error", "לא ניתן לבדוק עדכונים כרגע (" + code + ")", null, null, 0, 0);
-                    return;
-                }
-
-                StringBuilder sb = new StringBuilder();
-                try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = br.readLine()) != null) {
-                        sb.append(line);
+            // 1. Primary: static version.json via GitHub Pages & raw CDN (immune to api.github.com 403 rate limit)
+            for (String manifestUrl : VERSION_MANIFEST_URLS) {
+                try {
+                    String sep = manifestUrl.contains("?") ? "&" : "?";
+                    String raw = fetchHttpsText(manifestUrl + sep + "t=" + (System.currentTimeMillis() / 60000L), "application/json");
+                    JSONObject manifest = new JSONObject(raw);
+                    String latestVersion = manifest.optString("version", "").trim();
+                    String apkUrl = manifest.optString("apkUrl", "").trim();
+                    String sha256 = manifest.optString("sha256", "").trim();
+                    String notes = manifest.optString("notes", "");
+                    long size = manifest.optLong("size", 0);
+                    if (!latestVersion.isEmpty() && isValidApkUrl(apkUrl)) {
+                        handleCandidateUpdate(latestVersion, apkUrl, sha256, notes, size);
+                        return;
                     }
+                } catch (Exception ignored) {
+                    // Try next source
                 }
+            }
 
-                JSONObject release = new JSONObject(sb.toString());
+            // 2. Fallback: GitHub Releases REST API
+            try {
+                String raw = fetchHttpsText(LATEST_RELEASE_API, "application/vnd.github+json");
+                JSONObject release = new JSONObject(raw);
                 String tag = release.optString("tag_name", "").trim();
                 String latestVersion = tag.startsWith("v") || tag.startsWith("V") ? tag.substring(1) : tag;
-                String currentVersion = getAppVersion();
                 String notes = release.optString("body", "");
 
-                if (compareVersions(latestVersion, currentVersion) <= 0) {
-                    verifiedApkUrl = null;
-                    verifiedSha256 = null;
-                    verifiedVersion = null;
-                    emitStatus("up_to_date", "הגרסה שלך מעודכנת", currentVersion, "", 0, 0);
-                    return;
-                }
-
-                // Locate the .apk asset strictly under our pinned GitHub release URL prefix
                 JSONArray assets = release.optJSONArray("assets");
                 String apkUrl = null;
                 long apkSize = 0;
@@ -113,39 +179,24 @@ public class UpdateManager {
                     for (int i = 0; i < assets.length(); i++) {
                         JSONObject asset = assets.getJSONObject(i);
                         String candidateUrl = asset.optString("browser_download_url", "");
-                        if (
-                            candidateUrl.startsWith(ALLOWED_DOWNLOAD_PREFIX) &&
-                            candidateUrl.toLowerCase(Locale.ROOT).endsWith(".apk")
-                        ) {
+                        if (isValidApkUrl(candidateUrl)) {
                             apkUrl = candidateUrl;
                             apkSize = asset.optLong("size", 0);
                             break;
                         }
                     }
                 }
-
-                if (apkUrl == null) {
-                    emitStatus("error", "לא נמצא קובץ התקנה בגרסה החדשה", latestVersion, "", 0, 0);
-                    return;
-                }
-
-                // Extract optional SHA-256 digest from release notes for integrity check
                 String expectedHash = null;
                 Matcher m = SHA256_PATTERN.matcher(notes);
                 if (m.find()) {
-                    expectedHash = m.group(1).toLowerCase(Locale.ROOT);
+                    expectedHash = m.group(1);
                 }
-
-                // Save validated target only inside native memory (never trusted back from JS)
-                verifiedApkUrl = apkUrl;
-                verifiedSha256 = expectedHash;
-                verifiedVersion = latestVersion;
-
-                emitStatus("available", "גרסה חדשה זמינה", latestVersion, notes, apkSize, 0);
+                handleCandidateUpdate(latestVersion, apkUrl, expectedHash, notes, apkSize);
             } catch (Exception e) {
-                emitStatus("error", "שגיאה בחיבור לשרת העדכונים", null, null, 0, 0);
-            } finally {
-                if (conn != null) conn.disconnect();
+                String msg = e.getMessage() != null && e.getMessage().contains("403")
+                    ? "הגבלת קצב זמנית בבדיקת עדכונים. נסה שוב בעוד מספר דקות."
+                    : "שגיאה בחיבור לשרת העדכונים";
+                emitStatus("error", msg, null, null, 0, 0);
             }
         }).start();
     }
@@ -156,12 +207,11 @@ public class UpdateManager {
         final String targetUrl = verifiedApkUrl;
         final String expectedSha = verifiedSha256;
         final String targetVer = verifiedVersion;
-        if (targetUrl == null || !targetUrl.startsWith(ALLOWED_DOWNLOAD_PREFIX)) {
+        if (!isValidApkUrl(targetUrl)) {
             emitStatus("error", "אין עדכון זמין להתקנה", null, null, 0, 0);
             return;
         }
 
-        // On Android 8+, ensure user permitted installing packages from this app
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !activity.getPackageManager().canRequestPackageInstalls()) {
             emitStatus("permission_required", "אשר התקנה מאפליקציה זו כדי להמשיך", targetVer, null, 0, 0);
             mainHandler.post(() -> {
@@ -191,7 +241,6 @@ public class UpdateManager {
                 outFile = new File(dir, UpdateFileProvider.UPDATE_FILE_NAME);
                 if (outFile.exists()) outFile.delete();
 
-                // Follow HTTPS redirects safely (GitHub releases redirect to release-assets.githubusercontent.com)
                 URL currentUrl = new URL(targetUrl);
                 int redirects = 0;
                 while (true) {
@@ -247,14 +296,12 @@ public class UpdateManager {
                     }
                 }
 
-                // Verify SHA-256 integrity if published in release notes
                 String actualSha = bytesToHex(digest.digest());
                 if (expectedSha != null && !expectedSha.equals(actualSha)) {
                     outFile.delete();
                     throw new SecurityException("בדיקת אבטחה (SHA-256) נכשלה — העדכון נדחה");
                 }
 
-                // Verify archive package name matches our own app and is not a downgrade
                 PackageInfo archiveInfo = activity.getPackageManager().getPackageArchiveInfo(outFile.getAbsolutePath(), 0);
                 if (archiveInfo == null || !activity.getPackageName().equals(archiveInfo.packageName)) {
                     outFile.delete();
