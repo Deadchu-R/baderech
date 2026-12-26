@@ -16,3 +16,9 @@
 - **`android:allowBackup="false"`:** מונע גיבוי לא מוצפן של כתובות חברים דרך ADB/ענן.
 - **הגנה מפני XSS ו-JSON זדוני:** סינון מלא (`escapeHtml` + אימות קפדני של צבעים `#RRGGBB` וטווחי קואורדינטות בייבוא JSON) ו-`rel="noopener noreferrer"` בכל קישור חיצוני.
 - **ניהול מפתחות בטוח:** קובץ החתימה (`*.keystore`) וקובץ הסיסמה (`.keystore.env`) מוחרגים ב-`.gitignore` ולעולם אינם מועלים ל-Git.
+- **עדכון מתוך האפליקציה (In-App Updater):**
+  - בודק גרסה אך ורק מ-`https://api.github.com/repos/Deadchu-R/baderech/releases/latest`.
+  - מוריד קבצי `.apk` אך ורק מ-`https://github.com/Deadchu-R/baderech/releases/download/` דרך HTTPS עם הגבלת גודל (25MB) ומעקב redirects מאובטח.
+  - מאמת חתימת **SHA-256** מול הערות הגרסה, שם חבילה תואם (`com.baderech.app`), ו-`versionCode` גבוה יותר (מונע Downgrade).
+  - משתמש ב-`UpdateFileProvider` פרטי (`exported="false"`) שחושף אך ורק קובץ יחיד (`baderech-update.apk`) מתוך תיקיית ה-cache הפנימית.
+  - Android עצמו אוכף שהעדכון חתום באותו מפתח RSA פרטי בדיוק.

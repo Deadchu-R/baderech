@@ -1079,6 +1079,147 @@
     );
   }
 
+  /* ======================== IN-APP UPDATER ======================== */
+  function formatBytesMb(bytes) {
+    if (!bytes || bytes <= 0) return '';
+    return bytes < 1024 * 1024
+      ? `${Math.round(bytes / 1024)} KB`
+      : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function setupUpdater() {
+    const hasNative = !!(window.AndroidUpdater && typeof window.AndroidUpdater.checkForUpdate === 'function');
+    const currentVer = hasNative ? window.AndroidUpdater.getAppVersion() : 'web';
+    $('updateCurrentVer').textContent = hasNative ? `v${currentVer}` : 'Web / PWA';
+
+    const statusEl = $('updateStatusText');
+    const notesEl = $('updateNotesBox');
+    const progWrap = $('updateProgressWrap');
+    const progBar = $('updateProgressBar');
+    const installBtn = $('startUpdateActionBtn');
+    const recheckBtn = $('recheckUpdateBtn');
+    const dot = $('updateAvailableDot');
+
+    function setUpdateStatus(text, tone = '') {
+      statusEl.textContent = text;
+      statusEl.className = `update-status ${tone ? 'update-status--' + tone : ''}`;
+    }
+
+    function openUpdateModal() {
+      $('updateModal').hidden = false;
+      triggerCheck();
+    }
+
+    function triggerCheck() {
+      notesEl.hidden = true;
+      progWrap.hidden = true;
+      progBar.style.width = '0%';
+      installBtn.hidden = true;
+      recheckBtn.disabled = true;
+      setUpdateStatus('בודק עדכונים...');
+
+      if (hasNative) {
+        window.AndroidUpdater.checkForUpdate();
+        return;
+      }
+
+      // Web / PWA refresh path
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistration().then(async (reg) => {
+          try {
+            if (reg) await reg.update();
+            recheckBtn.disabled = false;
+            if (reg && (reg.waiting || reg.installing)) {
+              dot.hidden = false;
+              setUpdateStatus('גרסה חדשה זמינה. לחץ לעדכון וטעינה מחדש.', 'ok');
+              installBtn.textContent = 'טען גרסה חדשה';
+              installBtn.hidden = false;
+            } else {
+              setUpdateStatus('האפליקציה מעודכנת לגרסה האחרונה.', 'ok');
+            }
+          } catch {
+            recheckBtn.disabled = false;
+            setUpdateStatus('לא ניתן לבדוק עדכון כרגע.', 'error');
+          }
+        });
+      } else {
+        recheckBtn.disabled = false;
+        setUpdateStatus('לרענון גרסת הדפדפן, טען את העמוד מחדש.');
+      }
+    }
+
+    window.BaderechUpdate = {
+      onStatus(payload) {
+        const { state: st, message, version, notes, size, progress } = payload || {};
+        recheckBtn.disabled = false;
+
+        if (st === 'up_to_date') {
+          dot.hidden = true;
+          progWrap.hidden = true;
+          installBtn.hidden = true;
+          notesEl.hidden = true;
+          setUpdateStatus(`האפליקציה מעודכנת (v${version || currentVer}).`, 'ok');
+        } else if (st === 'available') {
+          dot.hidden = false;
+          progWrap.hidden = true;
+          const sizeTxt = size ? ` · ${formatBytesMb(size)}` : '';
+          setUpdateStatus(`גרסה חדשה זמינה: v${version}${sizeTxt}`, 'ok');
+          if (notes) {
+            notesEl.textContent = notes;
+            notesEl.hidden = false;
+          } else {
+            notesEl.hidden = true;
+          }
+          installBtn.textContent = `התקן עדכון v${version}`;
+          installBtn.disabled = false;
+          installBtn.hidden = false;
+        } else if (st === 'downloading') {
+          progWrap.hidden = false;
+          progBar.style.width = `${Math.max(2, Number(progress) || 0)}%`;
+          installBtn.disabled = true;
+          recheckBtn.disabled = true;
+          setUpdateStatus(`מוריד עדכון... ${Number(progress) || 0}%`);
+        } else if (st === 'installing') {
+          progWrap.hidden = false;
+          progBar.style.width = '100%';
+          installBtn.disabled = false;
+          setUpdateStatus('בודק חתימה ופותח התקנה...', 'ok');
+        } else if (st === 'permission_required') {
+          progWrap.hidden = true;
+          installBtn.disabled = false;
+          setUpdateStatus('אשר "התקנה ממקור זה" לאפליקציית בדרך וחזור ללחוץ שוב.', 'error');
+        } else if (st === 'error') {
+          progWrap.hidden = true;
+          installBtn.disabled = false;
+          setUpdateStatus(message || 'שגיאה בבדיקת העדכון.', 'error');
+        }
+      },
+    };
+
+    $('checkUpdateBtn').addEventListener('click', openUpdateModal);
+    $('recheckUpdateBtn').addEventListener('click', triggerCheck);
+    $('closeUpdateModalBtn').addEventListener('click', () => ($('updateModal').hidden = true));
+    $('updateModal').addEventListener('click', (e) => {
+      if (e.target === $('updateModal')) $('updateModal').hidden = true;
+    });
+    installBtn.addEventListener('click', () => {
+      if (hasNative) {
+        window.AndroidUpdater.downloadAndInstallUpdate();
+      } else {
+        window.location.reload();
+      }
+    });
+
+    // Silent background check shortly after launch inside the Android APK
+    if (hasNative) {
+      setTimeout(() => {
+        try {
+          window.AndroidUpdater.checkForUpdate();
+        } catch {}
+      }, 2200);
+    }
+  }
+
   /* ======================== PWA & INSTALL ======================== */
   function setupPwa() {
     const isNativeAndroid = /BaderechAndroid/i.test(navigator.userAgent);
@@ -1311,6 +1452,7 @@
         closeFriendModal();
         closePickerModal();
         $('installModal').hidden = true;
+        $('updateModal').hidden = true;
         layerPopover.hidden = true;
       }
     });
@@ -1324,6 +1466,7 @@
     bindEvents();
     setupBottomSheetDrag();
     setupPwa();
+    setupUpdater();
     refreshFriendsState();
     renderStopsList();
     renderHistoryList();

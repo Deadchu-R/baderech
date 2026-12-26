@@ -57,6 +57,7 @@ public class MainActivity extends Activity {
 
         webView = new WebView(this);
         setContentView(webView);
+        webView.addJavascriptInterface(new UpdateManager(this, webView), "AndroidUpdater");
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
