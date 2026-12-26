@@ -255,6 +255,28 @@
             <span class="toll-row__hint">כביש 6 · מנהרות הכרמל</span>
           </label>
 
+          <div class="fuel-box">
+            <label class="toll-row fuel-box__toggle" for="fuelCalcToggle">
+              <input type="checkbox" id="fuelCalcToggle" />
+              <span class="toll-row__text">חשב עלות דלק והתחלקות</span>
+              <span class="toll-row__hint">לפי ק"מ / ל'</span>
+            </label>
+            <div class="fuel-box__inputs" id="fuelInputsWrap" hidden>
+              <label class="fuel-field">
+                <span>ק"מ לליטר</span>
+                <input type="number" id="fuelKmPerLiterInput" min="2" max="50" step="0.5" value="12" />
+              </label>
+              <label class="fuel-field">
+                <span>מחיר לליטר (₪)</span>
+                <input type="number" id="fuelPriceInput" min="0.5" max="30" step="0.1" value="7.2" />
+              </label>
+              <label class="fuel-include-driver">
+                <input type="checkbox" id="fuelIncludeDriverToggle" checked />
+                <span>כולל הנהג בחלוקה</span>
+              </label>
+            </div>
+          </div>
+
           <!-- Primary CTA -->
           <button class="btn-cta" id="optimizeBtn" type="button">
             <span class="btn-spinner" id="optimizeSpinner" hidden></span>
@@ -275,6 +297,8 @@
                 <button type="button" class="source-tag-btn" id="routeSourceBadge"></button>
               </div>
             </div>
+
+            <div class="fuel-summary-bar" id="resFuelSummary" hidden></div>
 
             <div class="result-subline">
               <span id="resOrderNote"></span>

@@ -333,7 +333,8 @@ window.RouteApp = window.RouteApp || {};
         `חסרים מקומות עבור: ${res.unassigned.map((u) => u.name).join(', ')} (הוסף מסיע או הגדל מקומות באוטו).`;
     }
 
-    const shareText = carpool.buildCarpoolShareText(res);
+    const settings = storage.getSettings();
+    const shareText = carpool.buildCarpoolShareText(res, settings);
     $('carpoolWhatsappBtn').href = links.buildWhatsAppUrl(shareText);
 
     const list = $('carpoolCarsList');
@@ -343,6 +344,10 @@ window.RouteApp = window.RouteApp || {};
         const firstStop = car.passengers[0] || car.orderedPoints[car.orderedPoints.length - 1];
         const wUrl = links.buildWazeUrl(firstStop);
         const departTxt = car.departClock ? `יציאה ${car.departClock} · ` : '';
+        const fuel = links.computeFuelEstimate(car.totalDistance, settings, car.passengers.length);
+        const fuelHtml = fuel
+          ? `<div class="car-fuel-line">דלק: ${fuel.liters.toFixed(1)} ל' · ${Math.round(fuel.totalCost)} ₪ (~${Math.round(fuel.perPerson)} ₪ לאדם)</div>`
+          : '';
         const stopsHtml = car.passengers.length === 0
           ? '<div class="car-card__empty">נסיעה ישירה ליעד (ללא נוסעים נוספים)</div>'
           : `<ol class="car-stops">${car.passengers.map((p, pIdx) => {
@@ -356,6 +361,7 @@ window.RouteApp = window.RouteApp || {};
               <div>
                 <div class="car-card__title">רכב ${idx + 1} · ${sharedEscape(car.driver.name)}</div>
                 <div class="car-card__meta">${departTxt}${optimizer.formatDuration(car.totalDuration)} · ${optimizer.formatDistance(car.totalDistance)} · ${car.passengers.length}/${car.seats} מקומות</div>
+                ${fuelHtml}
               </div>
             </div>
             ${stopsHtml}
@@ -608,5 +614,8 @@ window.RouteApp = window.RouteApp || {};
     renderGroupsSection,
     renderParticipants,
     tryImportSharedLinks,
+    rerenderResult: () => {
+      if (lastCarpoolResult) renderCarpoolResult(lastCarpoolResult);
+    },
   };
 })(window.RouteApp);

@@ -392,7 +392,7 @@ window.RouteApp = window.RouteApp || {};
     };
   }
 
-  function buildCarpoolShareText(carpoolRes) {
+  function buildCarpoolShareText(carpoolRes, fuelSettings = null) {
     const fmtDur = optimizer.formatDuration;
     const fmtDist = optimizer.formatDistance;
     const lines = [];
@@ -405,6 +405,10 @@ window.RouteApp = window.RouteApp || {};
       const depart = car.departClock ? ` (יציאה מומלצת: ${car.departClock})` : '';
       lines.push(`*רכב ${idx + 1}: ${car.driver.name}*${depart}`);
       lines.push(`זמן: ${fmtDur(car.totalDuration)} · מרחק: ${fmtDist(car.totalDistance)}`);
+      const fuel = app.links.computeFuelEstimate(car.totalDistance, fuelSettings, car.passengers.length);
+      if (fuel) {
+        lines.push(`דלק משוער: ${fuel.liters.toFixed(1)} ליטר · ${Math.round(fuel.totalCost)} ₪ (~${Math.round(fuel.perPerson)} ₪ לאדם)`);
+      }
       if (car.passengers.length === 0) {
         lines.push('ללא נוסעים נוספים (נסיעה ישירה)');
       } else {

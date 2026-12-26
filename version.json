@@ -1,8 +1,8 @@
 {
-  "version": "1.4.0",
-  "versionCode": 16,
-  "apkUrl": "https://github.com/Deadchu-R/baderech/releases/download/v1.4.0/baderech.apk",
-  "sha256": "2435f602b7c5d72018c24a638a9c048377c7e3565ffa2ffdf100bf03fcbae191",
+  "version": "1.5.0",
+  "versionCode": 17,
+  "apkUrl": "https://github.com/Deadchu-R/baderech/releases/download/v1.5.0/baderech.apk",
+  "sha256": "5a37c8b4025215c9b3a9bd3f95e0fb93edfe71cb04a8f88f266e0a5af4dbd137",
   "size": 276997,
-  "notes": "**מכוניות בזמן אמת על המפה** (opt-in, פרטי לחלוטין!):\n- כרטיס חדש בטאב **משותף**: מתג **שתף את המיקום החי שלי** (כבוי כברירת מחדל, נמחק אוטומטית אחרי 4 שעות!) + כפתור **הצג רכבים חיים**\n- שדרוג **cloudflare-worker/worker.js** עם תמיכה ב-**BADERECH_KV** החינמי (גם רכבים חיים וגם סנכרון אירועים חי)\n- העברת `roomId` בתוך קישור ה-`#event=...` כך שכל החברים באותו אירוע רואים זה את זה על המפה"
+  "notes": "מחשבון **עלות דלק והתחלקות בין חברים** (מתג אופציונלי):\n- בחירת צריכת דלק (ק\"מ/ליטר) ומחיר לליטר (₪) — נשמרים מקומית\n- בחירה האם לכלול את הנהג בחלוקה שווה\n- מוצג בסיכום המסלול, בכל רכב באירוע משותף, ונכנס אוטומטית להודעת ה-WhatsApp"
 }

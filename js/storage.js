@@ -19,6 +19,10 @@ window.RouteApp = window.RouteApp || {};
     showOriginal: true,
     showTraffic: false,
     avoidTolls: false,
+    fuelCalcEnabled: false,
+    fuelKmPerLiter: 12,
+    fuelPricePerLiter: 7.2,
+    fuelIncludeDriver: true,
     departureTime: '',
     tomtomMode: 'key', // 'key' | 'proxy'
     tomtomApiKey: '',

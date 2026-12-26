@@ -597,8 +597,17 @@
     $('showOriginalToggle').checked = !!state.settings.showOriginal;
 
     const etas = optimizer.computeEtas(state.settings.departureTime, res.legs);
-    const shareText = links.buildShareText(res, etas);
+    const shareText = links.buildShareText(res, etas, state.settings);
     $('whatsappShareBtn').href = links.buildWhatsAppUrl(shareText);
+
+    const fuelBar = $('resFuelSummary');
+    const fuel = links.computeFuelEstimate(res.totalDistance, state.settings, res.orderedStops.length);
+    if (fuel) {
+      fuelBar.hidden = false;
+      fuelBar.innerHTML = `<span>דלק: <strong>${fuel.liters.toFixed(1)} ל'</strong> · <strong>${Math.round(fuel.totalCost)} ₪</strong></span><span><strong>~${Math.round(fuel.perPerson)} ₪</strong> לאדם (÷${fuel.splitCount})</span>`;
+    } else {
+      fuelBar.hidden = true;
+    }
 
     const nextStopTarget = getNextStopTarget(res);
     const chunks = links.buildGoogleMapsChunks(res.orderedPoints);
@@ -2005,6 +2014,27 @@
       }
     });
 
+    // Fuel cost & split calculator controls
+    const syncFuelInputs = () => {
+      const enabled = !!state.settings.fuelCalcEnabled;
+      $('fuelCalcToggle').checked = enabled;
+      $('fuelInputsWrap').hidden = !enabled;
+      $('fuelKmPerLiterInput').value = String(state.settings.fuelKmPerLiter || 12);
+      $('fuelPriceInput').value = String(state.settings.fuelPricePerLiter || 7.2);
+      $('fuelIncludeDriverToggle').checked = state.settings.fuelIncludeDriver !== false;
+    };
+    const updateFuel = (patch) => {
+      state.settings = storage.saveSettings(patch);
+      syncFuelInputs();
+      if (state.result) renderResults();
+      if (app.sharedUi && app.sharedUi.rerenderResult) app.sharedUi.rerenderResult();
+    };
+    $('fuelCalcToggle').addEventListener('change', (e) => updateFuel({ fuelCalcEnabled: e.target.checked }));
+    $('fuelKmPerLiterInput').addEventListener('change', (e) => updateFuel({ fuelKmPerLiter: Number(e.target.value) || 12 }));
+    $('fuelPriceInput').addEventListener('change', (e) => updateFuel({ fuelPricePerLiter: Number(e.target.value) || 7.2 }));
+    $('fuelIncludeDriverToggle').addEventListener('change', (e) => updateFuel({ fuelIncludeDriver: e.target.checked }));
+    syncFuelInputs();
+
     $('showOriginalToggle').addEventListener('change', (e) => {
       state.settings = storage.saveSettings({ showOriginal: e.target.checked });
       if (state.result) renderResults();
@@ -2022,7 +2052,7 @@
     $('copyShareBtn').addEventListener('click', async () => {
       if (!state.result) return;
       const etas = optimizer.computeEtas(state.settings.departureTime, state.result.legs);
-      const text = links.buildShareText(state.result, etas);
+      const text = links.buildShareText(state.result, etas, state.settings);
       try {
         await navigator.clipboard.writeText(text);
         showToast('הסיכום הועתק', 'success');

@@ -60,7 +60,27 @@ window.RouteApp = window.RouteApp || {};
     return `https://waze.com/ul?ll=${point.lat},${point.lng}&navigate=yes`;
   }
 
-  function buildShareText(result, etas) {
+  function computeFuelEstimate(distanceMeters, settings, passengerCount) {
+    if (!settings || !settings.fuelCalcEnabled) return null;
+    const kmPerLiter = Math.max(2, Math.min(50, Number(settings.fuelKmPerLiter) || 12));
+    const pricePerLiter = Math.max(0.5, Math.min(30, Number(settings.fuelPricePerLiter) || 7.2));
+    const km = Math.max(0, (Number(distanceMeters) || 0) / 1000);
+    const liters = km / kmPerLiter;
+    const totalCost = liters * pricePerLiter;
+    const passengers = Math.max(0, Number(passengerCount) || 0);
+    const splitCount = Math.max(1, passengers + (settings.fuelIncludeDriver !== false ? 1 : 0));
+    const perPerson = totalCost / splitCount;
+    return {
+      liters,
+      totalCost,
+      splitCount,
+      perPerson,
+      kmPerLiter,
+      pricePerLiter,
+    };
+  }
+
+  function buildShareText(result, etas, fuelSettings = null) {
     const { orderedPoints, totalDuration, totalDistance, savedDuration, savedDistance, originalOrderChanged } = result;
     const fmtDur = app.optimizer.formatDuration;
     const fmtDist = app.optimizer.formatDistance;
@@ -68,6 +88,11 @@ window.RouteApp = window.RouteApp || {};
     const lines = [];
     lines.push('*בדרך — מסלול איסוף אופטימלי*');
     lines.push(`זמן משוער: ${fmtDur(totalDuration)} | מרחק: ${fmtDist(totalDistance)}`);
+
+    const fuel = computeFuelEstimate(totalDistance, fuelSettings, Math.max(0, orderedPoints.length - 2));
+    if (fuel) {
+      lines.push(`דלק משוער: ${fuel.liters.toFixed(1)} ליטר · ${Math.round(fuel.totalCost)} ₪ (${Math.round(fuel.perPerson)} ₪ לאדם × ${fuel.splitCount})`);
+    }
 
     if (originalOrderChanged && (savedDuration >= 30 || savedDistance >= 200)) {
       lines.push(`חיסכון לעומת הסדר המקורי: ${fmtDur(savedDuration)} (${fmtDist(savedDistance)})`);
@@ -106,6 +131,7 @@ window.RouteApp = window.RouteApp || {};
 
   app.links = {
     MAX_GMAPS_WAYPOINTS,
+    computeFuelEstimate,
     buildGoogleMapsUrl,
     buildGoogleMapsChunks,
     buildWazeUrl,
