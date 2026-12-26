@@ -20,6 +20,8 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import org.json.JSONObject;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URLDecoder;
@@ -39,6 +41,8 @@ public class MainActivity extends Activity {
     private GeolocationPermissions.Callback pendingGeoCallback;
     private String pendingGeoOrigin;
     private ValueCallback<Uri[]> filePathCallback;
+    private String pendingSharedText;
+    private boolean pageLoaded = false;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -87,6 +91,15 @@ public class MainActivity extends Activity {
         webView.setHorizontalScrollBarEnabled(false);
 
         webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                if (url != null && url.startsWith(APP_ORIGIN)) {
+                    pageLoaded = true;
+                    flushPendingSharedText();
+                }
+            }
+
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
@@ -207,11 +220,41 @@ public class MainActivity extends Activity {
             }
         });
 
+        captureSharedIntent(getIntent());
+
         if (savedInstanceState == null) {
             webView.loadUrl(START_URL);
         } else {
             webView.restoreState(savedInstanceState);
         }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        captureSharedIntent(intent);
+        flushPendingSharedText();
+    }
+
+    private void captureSharedIntent(Intent intent) {
+        if (intent == null) return;
+        if (Intent.ACTION_SEND.equals(intent.getAction()) && "text/plain".equals(intent.getType())) {
+            String text = intent.getStringExtra(Intent.EXTRA_TEXT);
+            if (text != null && !text.trim().isEmpty()) {
+                pendingSharedText = text.length() > 500 ? text.substring(0, 500) : text;
+            }
+        }
+    }
+
+    private void flushPendingSharedText() {
+        if (!pageLoaded || pendingSharedText == null) return;
+        final String safeArg = JSONObject.quote(pendingSharedText);
+        pendingSharedText = null;
+        webView.post(() -> webView.evaluateJavascript(
+            "window.BaderechShare && window.BaderechShare.onText(" + safeArg + ");",
+            null
+        ));
     }
 
     private WebResourceResponse emptyResponse(int code, String reason) {

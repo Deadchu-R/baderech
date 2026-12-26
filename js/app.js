@@ -15,6 +15,8 @@
     modalColor: storage.AVATAR_COLORS[0],
     sheetSnap: 'half', // 'peek' | 'half' | 'full'
     deferredInstallPrompt: null,
+    pickedIndices: new Set(),
+    pendingSharedPoint: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -304,7 +306,9 @@
   /* ======================== ROUTE STATE ======================== */
   function invalidateResult() {
     state.result = null;
+    state.pickedIndices = new Set();
     $('resultsCard').hidden = true;
+    $('driveBar').hidden = true;
     map.clearRoutes();
     syncMapPoints(false);
   }
@@ -444,6 +448,7 @@
       });
 
       state.result = result;
+      state.pickedIndices = new Set();
       renderResults();
       if (window.innerWidth <= 860) {
         setSheetSnap('half');
@@ -512,14 +517,18 @@
     const shareText = links.buildShareText(res, etas);
     $('whatsappShareBtn').href = links.buildWhatsAppUrl(shareText);
 
+    renderDriveBar(res, etas);
+
     const list = $('itineraryList');
     list.innerHTML = res.orderedPoints
       .map((p, idx) => {
         const isStart = idx === 0;
         const isEnd = idx === res.orderedPoints.length - 1;
+        const isStop = !isStart && !isEnd;
+        const isPicked = state.pickedIndices.has(idx);
         const variant = isStart ? 'start' : isEnd ? 'end' : 'stop';
-        const markerText = isStart ? 'ה' : isEnd ? 'ס' : String(idx);
-        const markerStyle = !isStart && !isEnd && p.color ? `style="background:${safeColor(p.color)}"` : '';
+        const markerText = isStart ? 'ה' : isEnd ? 'ס' : isPicked ? icon('check', 13) : String(idx);
+        const markerStyle = isStop && !isPicked && p.color ? `style="background:${safeColor(p.color)}"` : '';
         const name = p.label || (isStart ? 'נקודת התחלה' : isEnd ? 'יעד סופי' : `עצירה ${idx}`);
         const showAddr = p.address && p.address !== name;
         const etaBadge = etas && etas[idx] ? `<span class="tl-eta">${escapeHtml(etas[idx])}</span>` : '';
@@ -536,9 +545,13 @@
           ? `<a class="waze-link" href="${escapeHtml(links.buildWazeUrl(p))}" target="_blank" rel="noopener noreferrer">Waze ${icon('external', 11)}</a>`
           : '';
 
+        const dotHtml = isStop
+          ? `<button type="button" class="tl-pick-toggle" data-pick-idx="${idx}" title="${isPicked ? 'סמן כלא נאסף' : 'סמן שנאסף'}"><span class="tl-dot tl-dot--${variant}" ${markerStyle}>${markerText}</span></button>`
+          : `<span class="tl-dot tl-dot--${variant}" ${markerStyle}>${markerText}</span>`;
+
         return `
-          <li class="timeline-step">
-            <span class="tl-dot tl-dot--${variant}" ${markerStyle}>${markerText}</span>
+          <li class="timeline-step ${isPicked ? 'is-picked' : ''}">
+            ${dotHtml}
             <div class="tl-body">
               <div class="tl-top">
                 <span class="tl-title">${escapeHtml(name)}</span>
@@ -555,12 +568,140 @@
       })
       .join('');
 
+    list.querySelectorAll('.tl-pick-toggle').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.pickIdx);
+        if (state.pickedIndices.has(idx)) state.pickedIndices.delete(idx);
+        else state.pickedIndices.add(idx);
+        renderResults();
+      });
+    });
+
     syncMapPoints(false, etas);
     map.renderRoutes({
       optimalGeometry: res.route.geometry,
       originalGeometry: res.originalRoute ? res.originalRoute.geometry : null,
       showOriginal: state.settings.showOriginal,
     });
+  }
+
+  function renderDriveBar(res, etas) {
+    const bar = $('driveBar');
+    if (!res || !res.orderedPoints || res.orderedPoints.length < 2) {
+      bar.hidden = true;
+      return;
+    }
+
+    const totalStops = res.orderedStops.length;
+    const endIdx = res.orderedPoints.length - 1;
+
+    // Find first uncollected stop; once all picked, point to final destination
+    let nextIdx = -1;
+    for (let i = 1; i <= totalStops; i++) {
+      if (!state.pickedIndices.has(i)) {
+        nextIdx = i;
+        break;
+      }
+    }
+
+    const isDestination = nextIdx === -1;
+    const targetIdx = isDestination ? endIdx : nextIdx;
+    const target = res.orderedPoints[targetIdx];
+    const leg = res.legs[targetIdx - 1];
+
+    bar.hidden = false;
+    $('driveBarStep').textContent = isDestination
+      ? totalStops > 0 ? 'כל החברים נאספו · יעד סופי' : 'ניווט ישיר ליעד'
+      : `איסוף הבא (${nextIdx} מתוך ${totalStops})`;
+    $('driveBarName').textContent = target.label || target.address;
+
+    const metaParts = [];
+    if (etas && etas[targetIdx]) metaParts.push(`ETA ${etas[targetIdx]}`);
+    if (leg) {
+      metaParts.push(optimizer.formatDuration(leg.duration));
+      metaParts.push(optimizer.formatDistance(leg.distance));
+    }
+    $('driveBarMeta').textContent = metaParts.join(' · ');
+    $('driveBarWazeBtn').href = links.buildWazeUrl(target);
+
+    const doneBtn = $('driveBarDoneBtn');
+    doneBtn.hidden = isDestination;
+    doneBtn.dataset.targetIdx = String(targetIdx);
+  }
+
+  /* ======================== SHARED LOCATION RECEIVER ======================== */
+  function setupShareReceiver() {
+    const closeShared = () => {
+      $('sharedLinkModal').hidden = true;
+      state.pendingSharedPoint = null;
+    };
+
+    $('closeSharedModalBtn').addEventListener('click', closeShared);
+    $('sharedLinkModal').addEventListener('click', (e) => {
+      if (e.target === $('sharedLinkModal')) closeShared();
+    });
+
+    $('sharedSetStartBtn').addEventListener('click', () => {
+      if (state.pendingSharedPoint) setStart(state.pendingSharedPoint);
+      closeShared();
+      switchTab('route');
+      showToast('נקודת התחלה עודכנה', 'success');
+    });
+    $('sharedAddStopBtn').addEventListener('click', () => {
+      if (state.pendingSharedPoint && addStop(state.pendingSharedPoint)) {
+        showToast('נוסף לעצירות האיסוף', 'success');
+      }
+      closeShared();
+      switchTab('route');
+    });
+    $('sharedSetEndBtn').addEventListener('click', () => {
+      if (state.pendingSharedPoint) setEnd(state.pendingSharedPoint);
+      closeShared();
+      switchTab('route');
+      showToast('יעד סופי עודכן', 'success');
+    });
+    $('sharedSaveFriendBtn').addEventListener('click', () => {
+      const pt = state.pendingSharedPoint;
+      closeShared();
+      if (pt) openFriendModal(null, pt);
+    });
+
+    window.BaderechShare = {
+      async onText(rawText) {
+        const text = String(rawText || '').trim().slice(0, 500);
+        if (!text) return;
+        showToast('מעבד מיקום שהתקבל...');
+        try {
+          const parsed = geocoder.parseMapLink(text);
+          let point = null;
+          if (parsed && parsed.lat !== undefined) {
+            const addr = await geocoder.reverseGeocode(parsed.lat, parsed.lng);
+            point = normalizePoint({
+              label: parsed.label || addr,
+              address: addr,
+              lat: parsed.lat,
+              lng: parsed.lng,
+            });
+          } else {
+            const q = parsed && parsed.query ? parsed.query : text;
+            const matches = await geocoder.searchAddress(q);
+            if (matches.length > 0) {
+              point = normalizePoint(matches[0]);
+            }
+          }
+          if (!point) {
+            showToast('לא זוהה מיקום בקישור', 'error');
+            return;
+          }
+          state.pendingSharedPoint = point;
+          $('sharedLinkName').textContent = point.label || point.address;
+          $('sharedLinkAddr').textContent = point.address;
+          $('sharedLinkModal').hidden = false;
+        } catch {
+          showToast('שגיאה בקליטת המיקום', 'error');
+        }
+      },
+    };
   }
 
   /* ======================== MAP PICK & CLICK ======================== */
@@ -1389,6 +1530,13 @@
     });
 
     $('optimizeBtn').addEventListener('click', runOptimization);
+    $('driveBarDoneBtn').addEventListener('click', () => {
+      const idx = Number($('driveBarDoneBtn').dataset.targetIdx);
+      if (Number.isFinite(idx) && idx > 0) {
+        state.pickedIndices.add(idx);
+        renderResults();
+      }
+    });
 
     $('copyShareBtn').addEventListener('click', async () => {
       if (!state.result) return;
@@ -1453,6 +1601,7 @@
         closePickerModal();
         $('installModal').hidden = true;
         $('updateModal').hidden = true;
+        $('sharedLinkModal').hidden = true;
         layerPopover.hidden = true;
       }
     });
@@ -1467,6 +1616,7 @@
     setupBottomSheetDrag();
     setupPwa();
     setupUpdater();
+    setupShareReceiver();
     refreshFriendsState();
     renderStopsList();
     renderHistoryList();

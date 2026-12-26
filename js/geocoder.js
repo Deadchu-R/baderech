@@ -53,6 +53,119 @@ window.RouteApp = window.RouteApp || {};
     return { lat, lng };
   }
 
+  function validLatLng(lat, lng) {
+    return (
+      Number.isFinite(lat) && Number.isFinite(lng) &&
+      lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180
+    );
+  }
+
+  /**
+   * Parses coordinates (and optional label/query) from pasted Google Maps, Waze, or geo: links.
+   * Pure client-side parsing — 100% free, zero API keys or tracking requests.
+   */
+  function parseMapLink(rawText) {
+    const text = String(rawText || '').trim();
+    if (!text) return null;
+
+    // Extract first URL or geo: URI if pasted alongside WhatsApp text
+    const urlMatch = text.match(/(https?:\/\/[^\s]+|geo:[^\s]+)/i);
+    const candidate = urlMatch ? urlMatch[1] : text;
+
+    // geo:lat,lng
+    const geoMatch = candidate.match(/^geo:(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/i);
+    if (geoMatch) {
+      const lat = Number(geoMatch[1]);
+      const lng = Number(geoMatch[2]);
+      if (validLatLng(lat, lng)) {
+        return { lat, lng, source: 'מיקום', label: '' };
+      }
+    }
+
+    let url;
+    try {
+      url = new URL(candidate);
+    } catch {
+      return null;
+    }
+
+    const host = url.hostname.toLowerCase();
+    const isWaze = host.includes('waze.com');
+    const isGmaps =
+      host.includes('google.') && (url.pathname.includes('/maps') || host.startsWith('maps.'));
+
+    if (!isWaze && !isGmaps) return null;
+
+    const source = isWaze ? 'Waze' : 'Google Maps';
+    let label = '';
+
+    // 1. Waze ll= or to=ll.lat,lng
+    if (isWaze) {
+      const ll = url.searchParams.get('ll') || '';
+      const to = url.searchParams.get('to') || '';
+      const llMatch = ll.match(/^(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)$/)
+        || to.match(/ll\.(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/);
+      if (llMatch) {
+        const lat = Number(llMatch[1]);
+        const lng = Number(llMatch[2]);
+        if (validLatLng(lat, lng)) {
+          return { lat, lng, source, label: '' };
+        }
+      }
+      const q = url.searchParams.get('q');
+      if (q) {
+        return { query: q.trim(), source };
+      }
+      return null;
+    }
+
+    // 2. Google Maps !3dLAT!4dLNG exact pin coordinates (most accurate!)
+    const decodedFull = decodeURIComponent(url.pathname + url.search + url.hash);
+    const pinMatch = decodedFull.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/);
+
+    // Optional place name in /maps/place/NAME/...
+    const placeMatch = url.pathname.match(/\/maps\/place\/([^/@]+)/);
+    if (placeMatch) {
+      try {
+        label = decodeURIComponent(placeMatch[1].replace(/\+/g, ' ')).trim();
+      } catch {}
+    }
+
+    if (pinMatch) {
+      const lat = Number(pinMatch[1]);
+      const lng = Number(pinMatch[2]);
+      if (validLatLng(lat, lng)) {
+        return { lat, lng, source, label };
+      }
+    }
+
+    // 3. Google Maps ?query= / ?q= / ?ll= / ?destination=
+    for (const param of ['query', 'q', 'll', 'destination', 'origin']) {
+      const val = url.searchParams.get(param);
+      if (!val) continue;
+      const c = parseCoordsQuery(val);
+      if (c) return { lat: c.lat, lng: c.lng, source, label };
+    }
+
+    // 4. Google Maps /@LAT,LNG,ZOOM
+    const atMatch = url.pathname.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
+    if (atMatch) {
+      const lat = Number(atMatch[1]);
+      const lng = Number(atMatch[2]);
+      if (validLatLng(lat, lng)) {
+        return { lat, lng, source, label };
+      }
+    }
+
+    // 5. Fallback text query from ?q= or ?query=
+    const textQ = url.searchParams.get('query') || url.searchParams.get('q');
+    if (textQ) {
+      return { query: textQ.trim(), source };
+    }
+
+    return null;
+  }
+
   async function searchAddress(query, signal) {
     const trimmed = (query || '').trim();
     if (trimmed.length < 2) return [];
@@ -72,6 +185,23 @@ window.RouteApp = window.RouteApp || {};
       ];
     }
 
+    // Direct Google Maps / Waze / geo: link support
+    const parsedLink = parseMapLink(trimmed);
+    if (parsedLink && parsedLink.lat !== undefined) {
+      const resolvedAddr = await reverseGeocode(parsedLink.lat, parsedLink.lng);
+      return [
+        {
+          label: parsedLink.label || resolvedAddr,
+          sublabel: `מקישור ${parsedLink.source} · ${parsedLink.lat.toFixed(5)}, ${parsedLink.lng.toFixed(5)}`,
+          address: resolvedAddr,
+          lat: parsedLink.lat,
+          lng: parsedLink.lng,
+          type: 'link',
+        },
+      ];
+    }
+    const effectiveQuery = parsedLink && parsedLink.query ? parsedLink.query : trimmed;
+
     const cacheKey = trimmed.toLowerCase();
     if (searchCache.has(cacheKey)) {
       return searchCache.get(cacheKey);
@@ -81,7 +211,7 @@ window.RouteApp = window.RouteApp || {};
 
     // Bias search to Israel while still allowing global queries
     const params = new URLSearchParams({
-      q: trimmed,
+      q: effectiveQuery,
       format: 'jsonv2',
       addressdetails: '1',
       limit: '6',
@@ -156,5 +286,7 @@ window.RouteApp = window.RouteApp || {};
     searchAddress,
     reverseGeocode,
     formatDisplayAddress,
+    parseMapLink,
+    parseCoordsQuery,
   };
 })(window.RouteApp);
