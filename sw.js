@@ -1,5 +1,5 @@
 /* Service Worker for בדרך PWA — caches app shell for fast launch & offline resilience */
-const CACHE_NAME = 'baderech-shell-v4';
+const CACHE_NAME = 'baderech-shell-v5';
 const APP_SHELL = [
   './',
   './index.html',
@@ -48,10 +48,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Same-origin app shell: network-first so updates land cleanly, falling back to cache
+  // Same-origin app shell: network-first with cache bypass so updates land immediately
   if (url.origin === self.location.origin) {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-cache' })
         .then((res) => {
           if (res && res.ok) {
             const copy = res.clone();

@@ -501,21 +501,25 @@
     $('showOriginalToggleWrap').hidden = !res.originalRoute;
     $('showOriginalToggle').checked = !!state.settings.showOriginal;
 
-    const chunks = links.buildGoogleMapsChunks(res.orderedPoints);
-    $('gmapsLinksWrap').innerHTML = chunks
-      .map(
-        (ch) => `
-          <a class="btn-gmaps" href="${escapeHtml(ch.url)}" target="_blank" rel="noopener noreferrer">
-            ${icon('navigation', 15)}
-            <span>${escapeHtml(ch.label.replace('פתח מסלול ב-Google Maps', 'פתח ב-Google Maps'))}</span>
-          </a>
-        `
-      )
-      .join('');
-
     const etas = optimizer.computeEtas(state.settings.departureTime, res.legs);
     const shareText = links.buildShareText(res, etas);
     $('whatsappShareBtn').href = links.buildWhatsAppUrl(shareText);
+
+    const nextStopTarget = getNextStopTarget(res);
+    const chunks = links.buildGoogleMapsChunks(res.orderedPoints);
+    const primaryGmaps = chunks[0];
+    const extraChunks = chunks.slice(1);
+    $('gmapsLinksWrap').innerHTML = `
+      <a class="btn-gmaps" href="${escapeHtml(primaryGmaps.url)}" target="_blank" rel="noopener noreferrer" title="פתח מסלול מלא ב-Google Maps">
+        ${icon('navigation', 14)}
+        <span>פתח ב-Google Maps</span>
+      </a>
+      <a class="btn-waze-main" href="${escapeHtml(links.buildWazeUrl(nextStopTarget.point))}" target="_blank" rel="noopener noreferrer" title="פתח עצירה הבאה ב-Waze">
+        ${icon('navigation', 14)}
+        <span>פתח ב-Waze</span>
+      </a>
+      ${extraChunks.length > 0 ? `<div class="gmaps-extra-links">${extraChunks.map((ch) => `<a class="btn-gmaps" href="${escapeHtml(ch.url)}" target="_blank" rel="noopener noreferrer">${icon('navigation', 14)}<span>${escapeHtml(ch.label)}</span></a>`).join('')}</div>` : ''}
+    `;
 
     renderDriveBar(res, etas);
 
@@ -585,17 +589,9 @@
     });
   }
 
-  function renderDriveBar(res, etas) {
-    const bar = $('driveBar');
-    if (!res || !res.orderedPoints || res.orderedPoints.length < 2) {
-      bar.hidden = true;
-      return;
-    }
-
+  function getNextStopTarget(res) {
     const totalStops = res.orderedStops.length;
     const endIdx = res.orderedPoints.length - 1;
-
-    // Find first uncollected stop; once all picked, point to final destination
     let nextIdx = -1;
     for (let i = 1; i <= totalStops; i++) {
       if (!state.pickedIndices.has(i)) {
@@ -603,11 +599,26 @@
         break;
       }
     }
-
     const isDestination = nextIdx === -1;
     const targetIdx = isDestination ? endIdx : nextIdx;
-    const target = res.orderedPoints[targetIdx];
-    const leg = res.legs[targetIdx - 1];
+    return {
+      isDestination,
+      nextIdx,
+      totalStops,
+      targetIdx,
+      point: res.orderedPoints[targetIdx],
+      leg: res.legs[targetIdx - 1],
+    };
+  }
+
+  function renderDriveBar(res, etas) {
+    const bar = $('driveBar');
+    if (!res || !res.orderedPoints || res.orderedPoints.length < 2) {
+      bar.hidden = true;
+      return;
+    }
+
+    const { isDestination, nextIdx, totalStops, targetIdx, point: target, leg } = getNextStopTarget(res);
 
     bar.hidden = false;
     $('driveBarStep').textContent = isDestination
@@ -616,7 +627,7 @@
     $('driveBarName').textContent = target.label || target.address;
 
     const metaParts = [];
-    if (etas && etas[targetIdx]) metaParts.push(`ETA ${etas[targetIdx]}`);
+    if (etas && etas[targetIdx]) metaParts.push(`הגעה ${etas[targetIdx]}`);
     if (leg) {
       metaParts.push(optimizer.formatDuration(leg.duration));
       metaParts.push(optimizer.formatDistance(leg.distance));

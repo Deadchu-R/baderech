@@ -232,17 +232,22 @@
               </label>
             </div>
 
-            <div class="nav-cta-row">
-              <div id="gmapsLinksWrap" class="gmaps-wrap"></div>
-              <button class="btn-outline icon-only-sm" id="copyShareBtn" type="button" title="העתק סיכום" aria-label="העתק סיכום">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
-              </button>
-              <a class="btn-outline icon-only-sm" id="whatsappShareBtn" target="_blank" rel="noopener noreferrer" title="שתף ב-WhatsApp" aria-label="שתף ב-WhatsApp">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" x2="12" y1="2" y2="15"/></svg>
-              </a>
-              <button class="btn-outline icon-only-sm" id="saveRouteHistoryBtn" type="button" title="שמור מסלול" aria-label="שמור מסלול">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
-              </button>
+            <div class="nav-cta-stack">
+              <div id="gmapsLinksWrap" class="nav-primary-grid"></div>
+              <div class="nav-secondary-row">
+                <button class="btn-outline nav-sec-btn" id="copyShareBtn" type="button" title="העתק סיכום" aria-label="העתק סיכום">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                  <span>העתק</span>
+                </button>
+                <a class="btn-outline nav-sec-btn" id="whatsappShareBtn" target="_blank" rel="noopener noreferrer" title="שתף ב-WhatsApp" aria-label="שתף ב-WhatsApp">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" x2="12" y1="2" y2="15"/></svg>
+                  <span>WhatsApp</span>
+                </a>
+                <button class="btn-outline nav-sec-btn" id="saveRouteHistoryBtn" type="button" title="שמור מסלול" aria-label="שמור מסלול">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
+                  <span>שמור</span>
+                </button>
+              </div>
             </div>
 
             <!-- Next Pickup Drive Bar (1-tap Waze step-by-step) -->

@@ -879,37 +879,69 @@ button, input, select {
   white-space: nowrap;
 }
 
-.nav-cta-row {
+.nav-cta-stack {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 7px;
 }
 
-.gmaps-wrap {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.nav-primary-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+  min-width: 0;
 }
 
-.btn-gmaps {
+.nav-secondary-row {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr 1fr;
+  gap: 7px;
+}
+
+.nav-sec-btn {
+  height: 36px;
+  font-size: 12.5px;
+  padding: 0 8px;
+}
+
+.btn-gmaps,
+.btn-waze-main {
   height: 40px;
   border-radius: 10px;
-  background: var(--accent);
   color: #fff;
   text-decoration: none;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
-  padding: 0 14px;
+  padding: 0 10px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 5px;
+  white-space: nowrap;
   transition: background 0.14s ease;
+}
+
+.btn-gmaps {
+  background: var(--accent);
 }
 
 .btn-gmaps:hover {
   background: #1e40af;
+}
+
+.btn-waze-main {
+  background: #0284c7;
+}
+
+.btn-waze-main:hover {
+  background: #0369a1;
+}
+
+.gmaps-extra-links {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 /* Drive Mode Next-Pickup Bar */
