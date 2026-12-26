@@ -1600,6 +1600,100 @@
     syncTrafficUi();
   }
 
+  /* ======================== IN-APP NAVIGATION HUD ======================== */
+  function setupInAppNavigation() {
+    const appRoot = document.querySelector('.app-root');
+    const hud = $('navHud');
+    const nextBtn = $('navHudNextBtn');
+
+    function exitNavUi() {
+      appRoot.classList.remove('is-navigating');
+      hud.hidden = true;
+      map.clearNavOverlay();
+      map.invalidateSize();
+      if (state.result) renderResults();
+    }
+
+    async function launchNavigation() {
+      if (!state.result || !state.result.orderedPoints || state.result.orderedPoints.length < 2) {
+        showToast('חשב קודם מסלול אופטימלי', 'error');
+        return;
+      }
+
+      const targetInfo = getNextStopTarget(state.result);
+      const startLegIndex = Math.max(0, targetInfo.targetIdx - 1);
+
+      appRoot.classList.add('is-navigating');
+      hud.hidden = false;
+      $('navHudInstruction').textContent = 'מחשב הנחיות פנייה בעברית...';
+      $('navHudDist').textContent = '—';
+      $('navHudArrow').innerHTML = app.navigator.maneuverArrowSvg(0);
+      map.invalidateSize();
+
+      try {
+        await app.navigator.start({
+          orderedPoints: state.result.orderedPoints,
+          startLegIndex,
+          avoidTolls: !!state.settings.avoidTolls,
+          cbs: {
+            onLegLoaded(points) {
+              map.renderNavLeg(points);
+            },
+            onPosition(pos, follow) {
+              map.updateGpsMarker(pos, follow);
+            },
+            onUpdate(u) {
+              $('navHudArrow').innerHTML = u.arrowSvg;
+              $('navHudDist').textContent = u.distToTurnText || '—';
+              $('navHudInstruction').textContent = u.maneuver.instruction || 'המשך במסלול';
+              $('navHudEta').textContent = `הגעה ${u.etaClock}`;
+              $('navHudRemTime').textContent = u.remTimeText;
+              $('navHudRemDist').textContent = u.remDistText;
+              $('navHudTarget').textContent = u.isFinal
+                ? `יעד סופי · ${u.target.label || u.target.address}`
+                : `עצירה ${u.stopNumber} מתוך ${u.totalStops} · ${u.target.label || u.target.address}`;
+              nextBtn.hidden = u.isFinal;
+              nextBtn.textContent = u.arrived ? 'נאסף · המשך' : 'נאסף · הבא';
+              $('navVoiceOnIcon').hidden = !u.voiceEnabled;
+              $('navVoiceOffIcon').hidden = u.voiceEnabled;
+            },
+            onArrival(target, legIdx, isFinal) {
+              showToast(isFinal ? 'הגעת ליעד הסופי' : `הגעת אל ${target.label || 'העצירה'}`, 'success');
+            },
+            onStop() {
+              exitNavUi();
+            },
+          },
+        });
+      } catch (err) {
+        showToast(err.message || 'לא ניתן להתחיל ניווט', 'error');
+        app.navigator.stop();
+      }
+    }
+
+    $('startInAppNavBtn').addEventListener('click', launchNavigation);
+    $('navHudExitBtn').addEventListener('click', () => app.navigator.stop());
+    $('navHudMuteBtn').addEventListener('click', () => {
+      const enabled = app.navigator.toggleVoice();
+      $('navVoiceOnIcon').hidden = !enabled;
+      $('navVoiceOffIcon').hidden = enabled;
+      showToast(enabled ? 'הנחיות קוליות הופעלו' : 'הנחיות קוליות הושתקו');
+    });
+    $('navHudRecenterBtn').addEventListener('click', () => app.navigator.setFollowGps(true));
+    nextBtn.addEventListener('click', async () => {
+      if (state.result) {
+        const info = getNextStopTarget(state.result);
+        if (!info.isDestination) {
+          state.pickedIndices.add(info.targetIdx);
+        }
+      }
+      const hasMore = await app.navigator.advanceToNextLeg();
+      if (!hasMore) {
+        showToast('הניווט הסתיים', 'success');
+      }
+    });
+  }
+
   /* ======================== PWA & INSTALL ======================== */
   function setupPwa() {
     const isNativeAndroid = /BaderechAndroid/i.test(navigator.userAgent);
@@ -1885,6 +1979,9 @@
         $('sharedLinkModal').hidden = true;
         $('trafficModal').hidden = true;
         layerPopover.hidden = true;
+        if (app.navigator && app.navigator.isActive()) {
+          app.navigator.stop();
+        }
       }
     });
   }
@@ -1900,6 +1997,7 @@
     setupUpdater();
     setupShareReceiver();
     setupTrafficSettings();
+    setupInAppNavigation();
     refreshFriendsState();
     renderStopsList();
     renderHistoryList();

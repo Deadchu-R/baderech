@@ -1,8 +1,8 @@
 {
-  "version": "1.0.10",
-  "versionCode": 11,
-  "apkUrl": "https://github.com/Deadchu-R/baderech/releases/download/v1.0.10/baderech.apk",
-  "sha256": "3bce9c4cdad6ff3540078450d1243c85e6ff9f5d6f059929f26921f8a799c24f",
-  "size": 248042,
-  "notes": "הבהרת כפתורי האופטימיזציה: 'פחות זמן' (דקות) לעומת 'פחות ק\"מ' (מרחק/דלק)."
+  "version": "1.1.0",
+  "versionCode": 12,
+  "apkUrl": "https://github.com/Deadchu-R/baderech/releases/download/v1.1.0/baderech.apk",
+  "sha256": "abe63ece717124bcf0b6955ea220065a012cafae30b3883477ac0855e778e626",
+  "size": 256306,
+  "notes": "מצב ניווט מובנה בעברית (Turn-by-Turn) + שלד Android Auto:\n- כפתור **התחל ניווט בתוך האפליקציה** עם מסך נהיגה נקי\n- הנחיות פנייה בעברית מלאה (Valhalla he-IL), חץ כיוון ומרחק חי\n- הקראה קולית בעברית (Android TextToSpeech) + שמירת מסך דולק בזמן נסיעה\n- מעקב GPS חי, חישוב מסלול מחדש אוטומטי בסטייה וזיהוי הגעה לעצירה\n- נוסף לריפו מודול android-auto/ (Kotlin + Jetpack Car App Library)"
 }

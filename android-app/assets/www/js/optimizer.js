@@ -94,7 +94,7 @@ window.RouteApp = window.RouteApp || {};
     }
   }
 
-  async function fetchValhallaRoute(orderedPoints, avoidTolls = false) {
+  async function fetchValhallaRoute(orderedPoints, avoidTolls = false, includeManeuvers = false) {
     const body = {
       locations: orderedPoints.map((p) => ({ lat: p.lat, lon: p.lng })),
       costing: 'auto',
@@ -105,8 +105,12 @@ window.RouteApp = window.RouteApp || {};
       },
       units: 'km',
     };
+    if (includeManeuvers) {
+      body.language = 'he-IL';
+      body.directions_options = { units: 'kilometers' };
+    }
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
+    const timer = setTimeout(() => controller.abort(), 14000);
     try {
       const res = await fetch(`${VALHALLA_BASE}/route`, {
         method: 'POST',
@@ -124,19 +128,31 @@ window.RouteApp = window.RouteApp || {};
 
       const geometry = [];
       const legs = trip.legs.map((leg) => {
-        if (leg.shape) {
-          const decoded = decodePolyline6(leg.shape);
-          for (let i = 0; i < decoded.length; i++) {
-            if (i === 0 && geometry.length > 0) continue;
-            geometry.push(decoded[i]);
-          }
+        const legPoints = leg.shape ? decodePolyline6(leg.shape) : [];
+        for (let i = 0; i < legPoints.length; i++) {
+          if (i === 0 && geometry.length > 0) continue;
+          geometry.push(legPoints[i]);
         }
         const s = leg.summary || {};
+        const maneuvers = includeManeuvers && Array.isArray(leg.maneuvers)
+          ? leg.maneuvers.map((m) => ({
+              type: m.type || 0,
+              instruction: m.instruction || '',
+              lengthMeters: (m.length || 0) * 1000,
+              timeSeconds: m.time || 0,
+              beginIdx: m.begin_shape_index || 0,
+              endIdx: m.end_shape_index || 0,
+              streetName: Array.isArray(m.street_names) && m.street_names[0] ? m.street_names[0] : '',
+              point: legPoints[m.begin_shape_index || 0] || null,
+            }))
+          : [];
         return {
           duration: s.time || 0,
           distance: (s.length || 0) * 1000,
           trafficDelay: 0,
           hasToll: !!s.has_toll,
+          points: legPoints,
+          maneuvers,
         };
       });
 
@@ -749,6 +765,7 @@ window.RouteApp = window.RouteApp || {};
     solveHeuristic2Opt,
     pathCost,
     optimizeRoute,
+    fetchValhallaRoute,
     validateTomTomKey,
     formatDuration,
     formatDistance,

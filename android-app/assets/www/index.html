@@ -34,6 +34,41 @@
         <button class="pick-banner__cancel" id="cancelPickModeBtn" type="button">ביטול</button>
       </div>
 
+      <!-- Full-screen In-App Navigation HUD -->
+      <div class="nav-hud" id="navHud" hidden>
+        <div class="nav-hud__top">
+          <div class="nav-hud__arrow" id="navHudArrow"></div>
+          <div class="nav-hud__instruction-wrap">
+            <div class="nav-hud__dist" id="navHudDist">—</div>
+            <div class="nav-hud__text" id="navHudInstruction">מחשב הנחיות ניווט...</div>
+          </div>
+          <button class="nav-hud__icon-btn" id="navHudMuteBtn" type="button" title="השתק/הפעל קול" aria-label="קול ניווט">
+            <svg id="navVoiceOnIcon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            <svg id="navVoiceOffIcon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" x2="17" y1="9" y2="15"/><line x1="17" x2="23" y1="9" y2="15"/></svg>
+          </button>
+        </div>
+
+        <button class="nav-hud__recenter" id="navHudRecenterBtn" type="button" title="מרכז למיקום שלי" aria-label="מרכז">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/></svg>
+        </button>
+
+        <div class="nav-hud__bottom">
+          <div class="nav-hud__stats">
+            <div class="nav-hud__eta" id="navHudEta">—</div>
+            <div class="nav-hud__substats">
+              <span id="navHudRemTime">—</span>
+              <span>·</span>
+              <span id="navHudRemDist">—</span>
+            </div>
+            <div class="nav-hud__target" id="navHudTarget">—</div>
+          </div>
+          <div class="nav-hud__actions">
+            <button class="nav-hud__next-btn" id="navHudNextBtn" type="button">נאסף · הבא</button>
+            <button class="nav-hud__exit-btn" id="navHudExitBtn" type="button">סיום</button>
+          </div>
+        </div>
+      </div>
+
       <!-- Floating map controls -->
       <div class="map-fab-group">
         <button class="map-fab" id="mapLocateFab" type="button" aria-label="המיקום שלי" title="המיקום שלי">
@@ -250,6 +285,10 @@
             </div>
 
             <div class="nav-cta-stack">
+              <button class="btn-cta btn-start-nav" id="startInAppNavBtn" type="button">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+                <span>התחל ניווט בתוך האפליקציה</span>
+              </button>
               <div id="gmapsLinksWrap" class="nav-primary-grid"></div>
               <div class="nav-secondary-row">
                 <button class="btn-outline nav-sec-btn" id="copyShareBtn" type="button" title="העתק סיכום" aria-label="העתק סיכום">
@@ -593,6 +632,7 @@
   <script src="js/storage.js"></script>
   <script src="js/geocoder.js"></script>
   <script src="js/optimizer.js"></script>
+  <script src="js/navigator.js"></script>
   <script src="js/links.js"></script>
   <script src="js/map.js"></script>
   <script src="js/app.js"></script>

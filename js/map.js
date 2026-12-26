@@ -50,6 +50,8 @@ window.RouteApp = window.RouteApp || {};
   let markersLayer = null;
   let routeLayer = null;
   let originalRouteLayer = null;
+  let navLegLayer = null;
+  let gpsMarker = null;
   let tempPopup = null;
   let onMapPickCallback = null;
 
@@ -79,6 +81,7 @@ window.RouteApp = window.RouteApp || {};
     markersLayer = L.layerGroup().addTo(map);
     originalRouteLayer = L.layerGroup().addTo(map);
     routeLayer = L.layerGroup().addTo(map);
+    navLegLayer = L.layerGroup().addTo(map);
 
     setLayer(layer);
 
@@ -295,6 +298,61 @@ window.RouteApp = window.RouteApp || {};
     }
   }
 
+  function renderNavLeg(points) {
+    if (!map) return;
+    navLegLayer.clearLayers();
+    if (!points || points.length < 2) return;
+    const halo = L.polyline(points, {
+      color: '#0f172a',
+      weight: 11,
+      opacity: 0.28,
+      lineJoin: 'round',
+      lineCap: 'round',
+    });
+    const activeLine = L.polyline(points, {
+      color: '#2563eb',
+      weight: 7,
+      opacity: 1,
+      lineJoin: 'round',
+      lineCap: 'round',
+    });
+    navLegLayer.addLayer(halo);
+    navLegLayer.addLayer(activeLine);
+  }
+
+  function updateGpsMarker(pos, follow = true) {
+    if (!map || !pos) return;
+    const heading = Number.isFinite(pos.heading) ? pos.heading : 0;
+    const hasHeading = Number.isFinite(pos.heading);
+    const arrowHtml = hasHeading
+      ? `<div class="gps-puck__arrow" style="transform: rotate(${heading}deg);"></div>`
+      : '';
+    const icon = L.divIcon({
+      className: 'custom-pin-wrapper',
+      html: `<div class="gps-puck">${arrowHtml}<div class="gps-puck__dot"></div></div>`,
+      iconSize: [34, 34],
+      iconAnchor: [17, 17],
+    });
+    if (!gpsMarker) {
+      gpsMarker = L.marker([pos.lat, pos.lng], { icon, zIndexOffset: 1000, interactive: false }).addTo(map);
+    } else {
+      gpsMarker.setLatLng([pos.lat, pos.lng]);
+      gpsMarker.setIcon(icon);
+    }
+    if (follow) {
+      map.setView([pos.lat, pos.lng], Math.max(map.getZoom(), 16), { animate: true });
+    }
+  }
+
+  function clearNavOverlay() {
+    if (!map) return;
+    navLegLayer.clearLayers();
+    if (gpsMarker) {
+      map.removeLayer(gpsMarker);
+      gpsMarker = null;
+    }
+  }
+
   function clearRoutes() {
     if (!map) return;
     routeLayer.clearLayers();
@@ -336,6 +394,9 @@ window.RouteApp = window.RouteApp || {};
     cancelPickMode,
     renderPoints,
     renderRoutes,
+    renderNavLeg,
+    updateGpsMarker,
+    clearNavOverlay,
     clearRoutes,
     showMapClickPopup,
     closePopup,

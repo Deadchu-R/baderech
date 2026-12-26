@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE_CHOOSER = 1002;
 
     private WebView webView;
+    private NativeNavBridge navBridge;
     private GeolocationPermissions.Callback pendingGeoCallback;
     private String pendingGeoOrigin;
     private ValueCallback<Uri[]> filePathCallback;
@@ -61,7 +62,9 @@ public class MainActivity extends Activity {
 
         webView = new WebView(this);
         setContentView(webView);
+        navBridge = new NativeNavBridge(this);
         webView.addJavascriptInterface(new UpdateManager(this, webView), "AndroidUpdater");
+        webView.addJavascriptInterface(navBridge, "AndroidNative");
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -338,6 +341,14 @@ public class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         webView.saveState(outState);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (navBridge != null) {
+            navBridge.shutdown();
+        }
+        super.onDestroy();
     }
 
     @Override
