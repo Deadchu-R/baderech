@@ -1,8 +1,8 @@
 {
-  "version": "1.1.0",
-  "versionCode": 12,
-  "apkUrl": "https://github.com/Deadchu-R/baderech/releases/download/v1.1.0/baderech.apk",
-  "sha256": "abe63ece717124bcf0b6955ea220065a012cafae30b3883477ac0855e778e626",
+  "version": "1.1.1",
+  "versionCode": 13,
+  "apkUrl": "https://github.com/Deadchu-R/baderech/releases/download/v1.1.1/baderech.apk",
+  "sha256": "3702eb7f30e06fb5ccaba942a76273c5c79183bac1cda738ba17fd88c09ba8af",
   "size": 256306,
-  "notes": "מצב ניווט מובנה בעברית (Turn-by-Turn) + שלד Android Auto:\n- כפתור **התחל ניווט בתוך האפליקציה** עם מסך נהיגה נקי\n- הנחיות פנייה בעברית מלאה (Valhalla he-IL), חץ כיוון ומרחק חי\n- הקראה קולית בעברית (Android TextToSpeech) + שמירת מסך דולק בזמן נסיעה\n- מעקב GPS חי, חישוב מסלול מחדש אוטומטי בסטייה וזיהוי הגעה לעצירה\n- נוסף לריפו מודול android-auto/ (Kotlin + Jetpack Car App Library)"
+  "notes": "מפתח חתימה חדש עם סיסמה רנדומלית חזקה (38 תווים, PKCS12, RSA 2048-bit). התקנה חד-פעמית (להסיר גרסה קודמת אם מותקנת)."
 }
