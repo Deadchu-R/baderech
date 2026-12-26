@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://server.arcgisonline.com https://api.tomtom.com; connect-src 'self' https://nominatim.openstreetmap.org https://router.project-osrm.org https://api.tomtom.com; object-src 'none'; base-uri 'self'; form-action 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://server.arcgisonline.com https://api.tomtom.com; connect-src 'self' https://nominatim.openstreetmap.org https://router.project-osrm.org https://valhalla1.openstreetmap.de https://api.tomtom.com; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <title>בדרך — תכנון איסוף חברים</title>
   <meta name="description" content="תכנון מסלול אופטימלי לאסיפת חברים עם ספר כתובות שמורות וניווט ישיר ב-Google Maps ו-Waze." />
   <meta name="theme-color" content="#0F172A" />
@@ -219,6 +219,12 @@
             </label>
           </div>
 
+          <label class="toll-row" for="avoidTollsToggle">
+            <input type="checkbox" id="avoidTollsToggle" />
+            <span class="toll-row__text">הימנע מכבישי אגרה</span>
+            <span class="toll-row__hint">כביש 6 · מנהרות הכרמל</span>
+          </label>
+
           <!-- Primary CTA -->
           <button class="btn-cta" id="optimizeBtn" type="button">
             <span class="btn-spinner" id="optimizeSpinner" hidden></span>
@@ -234,6 +240,7 @@
               </div>
               <div class="result-badges">
                 <span class="saving-pill" id="resSavingsTile" hidden>חיסכון <strong id="resSavingsValue">—</strong></span>
+                <span class="toll-pill" id="resTollBadge" hidden></span>
                 <span class="delay-pill" id="resTrafficDelayTile" hidden></span>
                 <button type="button" class="source-tag-btn" id="routeSourceBadge"></button>
               </div>

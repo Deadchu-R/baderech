@@ -447,6 +447,7 @@
         metric: state.settings.metric,
         tomtomApiKey: state.settings.tomtomApiKey || '',
         departureTime: state.settings.departureTime || '',
+        avoidTolls: !!state.settings.avoidTolls,
       });
 
       state.result = result;
@@ -471,7 +472,8 @@
 
     $('resultsCard').hidden = false;
     const isTomTom = res.matrixSource === 'tomtom' || res.routeSource === 'tomtom';
-    const isRealData = isTomTom || (res.matrixSource === 'osrm' && res.routeSource === 'osrm');
+    const isValhalla = res.matrixSource === 'valhalla' || res.routeSource === 'valhalla';
+    const isRealData = isTomTom || isValhalla || (res.matrixSource === 'osrm' && res.routeSource === 'osrm');
     const sourceBadge = $('routeSourceBadge');
     if (isTomTom) {
       sourceBadge.textContent = 'פקקים חיים · TomTom';
@@ -482,6 +484,19 @@
     } else {
       sourceBadge.textContent = 'הערכה משוערת';
       sourceBadge.className = 'source-tag-btn source-tag--estimate';
+    }
+
+    const tollBadge = $('resTollBadge');
+    if (res.avoidTolls) {
+      tollBadge.textContent = res.hasToll ? 'כולל אגרה הכרחית' : 'ללא כבישי אגרה';
+      tollBadge.className = res.hasToll ? 'toll-pill' : 'toll-pill toll-pill--free';
+      tollBadge.hidden = false;
+    } else if (res.hasToll) {
+      tollBadge.textContent = 'כולל כביש אגרה';
+      tollBadge.className = 'toll-pill';
+      tollBadge.hidden = false;
+    } else {
+      tollBadge.hidden = true;
     }
 
     const delayTile = $('resTrafficDelayTile');
@@ -1645,6 +1660,14 @@
     $('departureTimeInput').addEventListener('change', (e) => {
       state.settings = storage.saveSettings({ departureTime: e.target.value });
       if (state.result) renderResults();
+    });
+
+    $('avoidTollsToggle').checked = !!state.settings.avoidTolls;
+    $('avoidTollsToggle').addEventListener('change', (e) => {
+      state.settings = storage.saveSettings({ avoidTolls: e.target.checked });
+      if (state.start && state.end && state.result) {
+        runOptimization();
+      }
     });
 
     $('showOriginalToggle').addEventListener('change', (e) => {

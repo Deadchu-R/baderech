@@ -8,9 +8,153 @@ window.RouteApp = window.RouteApp || {};
 
 (function (app) {
   const OSRM_BASE = 'https://router.project-osrm.org';
+  const VALHALLA_BASE = 'https://valhalla1.openstreetmap.de';
   const TOMTOM_BASE = 'https://api.tomtom.com';
   const MAX_EXACT_STOPS = 13;
   const EARTH_RADIUS_M = 6371000;
+
+  /** Decodes Valhalla precision-6 encoded polyline to [[lat, lng], ...] */
+  function decodePolyline6(encoded) {
+    const coords = [];
+    let index = 0;
+    let lat = 0;
+    let lng = 0;
+    const len = encoded.length;
+    while (index < len) {
+      let b;
+      let shift = 0;
+      let result = 0;
+      do {
+        b = encoded.charCodeAt(index++) - 63;
+        result |= (b & 0x1f) << shift;
+        shift += 5;
+      } while (b >= 0x20 && index < len);
+      lat += result & 1 ? ~(result >> 1) : result >> 1;
+
+      shift = 0;
+      result = 0;
+      do {
+        b = encoded.charCodeAt(index++) - 63;
+        result |= (b & 0x1f) << shift;
+        shift += 5;
+      } while (b >= 0x20 && index < len);
+      lng += result & 1 ? ~(result >> 1) : result >> 1;
+
+      coords.push([lat / 1e6, lng / 1e6]);
+    }
+    return coords;
+  }
+
+  async function fetchValhallaMatrix(points, avoidTolls = false) {
+    const locations = points.map((p) => ({ lat: p.lat, lon: p.lng }));
+    const body = {
+      sources: locations,
+      targets: locations,
+      costing: 'auto',
+      costing_options: {
+        auto: {
+          use_tolls: avoidTolls ? 0 : 1,
+        },
+      },
+    };
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 11000);
+    try {
+      const res = await fetch(`${VALHALLA_BASE}/sources_to_targets`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (!res.ok) throw new Error(`Valhalla matrix HTTP ${res.status}`);
+      const json = await res.json();
+      const rows = json.sources_to_targets;
+      if (!Array.isArray(rows) || rows.length !== points.length) {
+        throw new Error('Valhalla matrix invalid');
+      }
+      const fallback = buildFallbackMatrix(points);
+      const durations = rows.map((row, i) =>
+        row.map((cell, j) => {
+          if (i === j) return 0;
+          return cell && typeof cell.time === 'number' ? cell.time : fallback.durations[i][j];
+        })
+      );
+      const distances = rows.map((row, i) =>
+        row.map((cell, j) => {
+          if (i === j) return 0;
+          // Valhalla returns distance in km
+          return cell && typeof cell.distance === 'number' ? cell.distance * 1000 : fallback.distances[i][j];
+        })
+      );
+      return { distances, durations, source: 'valhalla' };
+    } catch {
+      clearTimeout(timer);
+      return null;
+    }
+  }
+
+  async function fetchValhallaRoute(orderedPoints, avoidTolls = false) {
+    const body = {
+      locations: orderedPoints.map((p) => ({ lat: p.lat, lon: p.lng })),
+      costing: 'auto',
+      costing_options: {
+        auto: {
+          use_tolls: avoidTolls ? 0 : 1,
+        },
+      },
+      units: 'km',
+    };
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    try {
+      const res = await fetch(`${VALHALLA_BASE}/route`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (!res.ok) throw new Error(`Valhalla route HTTP ${res.status}`);
+      const json = await res.json();
+      const trip = json.trip;
+      if (!trip || !Array.isArray(trip.legs) || trip.legs.length === 0) {
+        throw new Error('Valhalla route empty');
+      }
+
+      const geometry = [];
+      const legs = trip.legs.map((leg) => {
+        if (leg.shape) {
+          const decoded = decodePolyline6(leg.shape);
+          for (let i = 0; i < decoded.length; i++) {
+            if (i === 0 && geometry.length > 0) continue;
+            geometry.push(decoded[i]);
+          }
+        }
+        const s = leg.summary || {};
+        return {
+          duration: s.time || 0,
+          distance: (s.length || 0) * 1000,
+          trafficDelay: 0,
+          hasToll: !!s.has_toll,
+        };
+      });
+
+      const sum = trip.summary || {};
+      return {
+        geometry,
+        totalDuration: sum.time || legs.reduce((acc, l) => acc + l.duration, 0),
+        totalDistance: (sum.length || 0) * 1000 || legs.reduce((acc, l) => acc + l.distance, 0),
+        totalTrafficDelay: 0,
+        hasToll: !!sum.has_toll || legs.some((l) => l.hasToll),
+        legs,
+        source: 'valhalla',
+      };
+    } catch {
+      clearTimeout(timer);
+      return null;
+    }
+  }
 
   /**
    * Converts HH:MM departure input to an ISO timestamp for TomTom predictive traffic.
@@ -45,17 +189,21 @@ window.RouteApp = window.RouteApp || {};
     return true;
   }
 
-  async function fetchTomTomMatrix(points, apiKey, departAt = 'now') {
+  async function fetchTomTomMatrix(points, apiKey, departAt = 'now', avoidTolls = false) {
     const url = `${TOMTOM_BASE}/routing/matrix/2?key=${encodeURIComponent(apiKey)}`;
+    const options = {
+      departAt,
+      traffic: departAt === 'now' ? 'live' : 'historical',
+      travelMode: 'car',
+      routeType: 'fastest',
+    };
+    if (avoidTolls) {
+      options.avoid = ['tollRoads'];
+    }
     const body = {
       origins: points.map((p) => ({ point: { latitude: p.lat, longitude: p.lng } })),
       destinations: points.map((p) => ({ point: { latitude: p.lat, longitude: p.lng } })),
-      options: {
-        departAt,
-        traffic: departAt === 'now' ? 'live' : 'historical',
-        travelMode: 'car',
-        routeType: 'fastest',
-      },
+      options,
     };
 
     const controller = new AbortController();
@@ -113,7 +261,7 @@ window.RouteApp = window.RouteApp || {};
     }
   }
 
-  async function fetchTomTomRoute(orderedPoints, apiKey, departAt = 'now') {
+  async function fetchTomTomRoute(orderedPoints, apiKey, departAt = 'now', avoidTolls = false) {
     const locations = orderedPoints.map((p) => `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`).join(':');
     const params = new URLSearchParams({
       key: apiKey,
@@ -123,6 +271,9 @@ window.RouteApp = window.RouteApp || {};
       departAt,
       computeTravelTimeFor: 'all',
     });
+    if (avoidTolls) {
+      params.set('avoid', 'tollRoads');
+    }
     const url = `${TOMTOM_BASE}/routing/1/calculateRoute/${locations}/json?${params.toString()}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 11000);
@@ -417,7 +568,15 @@ window.RouteApp = window.RouteApp || {};
     return true;
   }
 
-  async function optimizeRoute({ start, stops, end, metric = 'duration', tomtomApiKey = '', departureTime = '' }) {
+  async function optimizeRoute({
+    start,
+    stops,
+    end,
+    metric = 'duration',
+    tomtomApiKey = '',
+    departureTime = '',
+    avoidTolls = false,
+  }) {
     if (!start || !end) {
       throw new Error('יש לבחור נקודת התחלה ונקודת סיום');
     }
@@ -430,11 +589,14 @@ window.RouteApp = window.RouteApp || {};
 
     async function fetchRoutePreferred(pts) {
       if (cleanKey) {
-        const tt = await fetchTomTomRoute(pts, cleanKey, departAt);
-        if (tt) return tt;
+        const tt = await fetchTomTomRoute(pts, cleanKey, departAt, avoidTolls);
+        if (tt) return { ...tt, hasToll: false };
       }
+      // Prefer Valhalla (free OpenStreetMap routing with real toll avoidance & has_toll flag!)
+      const val = await fetchValhallaRoute(pts, avoidTolls);
+      if (val) return val;
       const osrm = await fetchOsrmRoute(pts);
-      return { ...osrm, totalTrafficDelay: 0, legs: osrm.legs.map((l) => ({ ...l, trafficDelay: 0 })) };
+      return { ...osrm, totalTrafficDelay: 0, hasToll: false, legs: osrm.legs.map((l) => ({ ...l, trafficDelay: 0, hasToll: false })) };
     }
 
     // If 0 stops, just fetch the direct route
@@ -442,6 +604,7 @@ window.RouteApp = window.RouteApp || {};
       const directRoute = await fetchRoutePreferred([start, end]);
       return {
         metric,
+        avoidTolls,
         algorithm: 'direct',
         matrixSource: directRoute.source,
         routeSource: directRoute.source,
@@ -453,6 +616,7 @@ window.RouteApp = window.RouteApp || {};
         totalDuration: directRoute.totalDuration,
         totalDistance: directRoute.totalDistance,
         totalTrafficDelay: directRoute.totalTrafficDelay || 0,
+        hasToll: !!directRoute.hasToll,
         originalDuration: directRoute.totalDuration,
         originalDistance: directRoute.totalDistance,
         savedDuration: 0,
@@ -461,10 +625,13 @@ window.RouteApp = window.RouteApp || {};
       };
     }
 
-    // Try TomTom live-traffic matrix first if user configured a free key, otherwise fall back to OSRM
+    // Matrix priority: TomTom (live traffic + avoidTolls) -> Valhalla (free avoidTolls) -> OSRM (free fallback)
     let matrix = null;
     if (cleanKey) {
-      matrix = await fetchTomTomMatrix(allPoints, cleanKey, departAt);
+      matrix = await fetchTomTomMatrix(allPoints, cleanKey, departAt, avoidTolls);
+    }
+    if (!matrix) {
+      matrix = await fetchValhallaMatrix(allPoints, avoidTolls);
     }
     if (!matrix) {
       matrix = await fetchOsrmMatrix(allPoints);
@@ -517,6 +684,7 @@ window.RouteApp = window.RouteApp || {};
 
     return {
       metric,
+      avoidTolls,
       algorithm,
       matrixSource: matrix.source,
       routeSource: optimalRoute.source,
@@ -528,6 +696,7 @@ window.RouteApp = window.RouteApp || {};
       totalDuration,
       totalDistance,
       totalTrafficDelay: optimalRoute.totalTrafficDelay || 0,
+      hasToll: !!optimalRoute.hasToll,
       originalDuration: orderChanged ? refOriginalDuration : totalDuration,
       originalDistance: orderChanged ? refOriginalDistance : totalDistance,
       savedDuration: orderChanged ? Math.max(0, refOriginalDuration - totalDuration) : 0,

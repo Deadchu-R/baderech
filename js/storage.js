@@ -18,6 +18,7 @@ window.RouteApp = window.RouteApp || {};
     mapLayer: 'osm', // 'osm' | 'streets' | 'dark' | 'satellite'
     showOriginal: true,
     showTraffic: false,
+    avoidTolls: false,
     departureTime: '',
     tomtomApiKey: '',
   };
