@@ -1,0 +1,21 @@
+# Signing keys & local secrets (NEVER commit!)
+*.keystore
+*.jks
+*.p12
+*.pem
+*.env
+.keystore.env
+
+# Build artifacts & compiled APK (publish APK via GitHub Releases)
+android-app/build/
+*.apk
+*.apk.idsig
+*.idsig
+__pycache__/
+*.pyc
+
+# OS / editor clutter
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

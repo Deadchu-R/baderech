@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://server.arcgisonline.com; connect-src 'self' https://nominatim.openstreetmap.org https://router.project-osrm.org; object-src 'none'; base-uri 'self'; form-action 'self';" />
+  <title>בדרך — תכנון איסוף חברים</title>
+  <meta name="description" content="תכנון מסלול אופטימלי לאסיפת חברים עם ספר כתובות שמורות וניווט ישיר ב-Google Maps ו-Waze." />
+  <meta name="theme-color" content="#0F172A" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="בדרך" />
+
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="icons/favicon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-root">
+    <!-- Full-bleed interactive map -->
+    <div class="map-stage" id="mapStage">
+      <div id="map"></div>
+
+      <!-- Subtle floating map-pick banner -->
+      <div class="pick-banner" id="mapPickBanner" hidden>
+        <span id="mapPickBannerText">לחץ על המפה לבחירת מיקום</span>
+        <button class="pick-banner__cancel" id="cancelPickModeBtn" type="button">ביטול</button>
+      </div>
+
+      <!-- Floating map controls -->
+      <div class="map-fab-group">
+        <button class="map-fab" id="mapLocateFab" type="button" aria-label="המיקום שלי" title="המיקום שלי">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/></svg>
+        </button>
+        <div class="layer-control">
+          <button class="map-fab" id="layerMenuToggleBtn" type="button" aria-label="שכבות מפה" title="שכבות מפה">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+          </button>
+          <div class="layer-popover" id="layerPopover" hidden>
+            <button class="layer-option is-active" data-layer="osm" type="button">מפה רגילה</button>
+            <button class="layer-option" data-layer="streets" type="button">סגנון נקי</button>
+            <button class="layer-option" data-layer="dark" type="button">מצב כהה</button>
+            <button class="layer-option" data-layer="satellite" type="button">צילום לוויין</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Floating Desktop Panel / Draggable Mobile Bottom Sheet -->
+    <aside class="sheet is-snap-half" id="mainSheet" aria-label="תכנון מסלול">
+      <!-- Drag handle (mobile) -->
+      <div class="sheet-handle-area" id="sheetHandle" role="button" tabindex="0" aria-label="שנה גובה חלונית">
+        <div class="sheet-handle"></div>
+      </div>
+
+      <!-- Compact App Bar -->
+      <header class="app-bar">
+        <div class="app-brand">
+          <img src="icons/favicon.svg" alt="" class="app-logo" width="30" height="30" />
+          <div class="app-brand__text">
+            <h1>בדרך</h1>
+            <span class="app-brand__sub">תכנון איסוף חברים</span>
+          </div>
+        </div>
+        <button class="install-chip" id="installAppBtn" type="button" hidden>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+          <span>התקן</span>
+        </button>
+      </header>
+
+      <!-- Scrollable Sheet Content -->
+      <div class="sheet-scroll" id="sheetScroll">
+        <!-- TAB: ROUTE -->
+        <section class="tab-panel is-active" id="tab-route">
+          <!-- Unified Connected Route Composer -->
+          <div class="composer">
+            <!-- Start row -->
+            <div class="composer-row">
+              <div class="rail-col">
+                <span class="rail-dot rail-dot--start"></span>
+                <span class="rail-line"></span>
+              </div>
+              <div class="composer-field search-wrap">
+                <input
+                  type="text"
+                  id="startInput"
+                  class="composer-input"
+                  placeholder="נקודת התחלה"
+                  autocomplete="off"
+                />
+                <div class="autocomplete-list" id="startSuggestions" hidden></div>
+              </div>
+              <div class="composer-tools">
+                <button class="icon-btn" id="myLocationBtn" type="button" title="המיקום שלי" aria-label="המיקום שלי">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/></svg>
+                </button>
+                <button class="icon-btn" id="pickStartOnMapBtn" type="button" title="בחר במפה" aria-label="בחר התחלה במפה">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+                </button>
+                <button class="icon-btn" id="pickStartFriendBtn" type="button" title="מחברים שמורים" aria-label="בחר התחלה מחברים">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+                </button>
+                <button class="icon-btn icon-btn--danger" id="clearStartBtn" type="button" title="נקה" aria-label="נקה התחלה" hidden>
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- Dynamic pickup stops -->
+            <ul class="composer-stops" id="stopsList"></ul>
+
+            <!-- Add stop row -->
+            <div class="composer-row">
+              <div class="rail-col">
+                <span class="rail-line rail-line--top"></span>
+                <span class="rail-dot rail-dot--add"></span>
+                <span class="rail-line"></span>
+              </div>
+              <div class="composer-field search-wrap">
+                <input
+                  type="text"
+                  id="addStopInput"
+                  class="composer-input"
+                  placeholder="הוסף עצירת איסוף או שם חבר..."
+                  autocomplete="off"
+                />
+                <div class="autocomplete-list" id="addStopSuggestions" hidden></div>
+              </div>
+              <div class="composer-tools">
+                <button class="icon-btn" id="pickStopOnMapBtn" type="button" title="הוסף מהמפה" aria-label="הוסף עצירה מהמפה">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+                </button>
+                <button class="icon-btn" id="openFriendPickerBtn" type="button" title="בחר מחברים" aria-label="הוסף חבר לעצירות">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 11h-6"/><path d="M19 8v6"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- End row -->
+            <div class="composer-row">
+              <div class="rail-col">
+                <span class="rail-line rail-line--top"></span>
+                <span class="rail-dot rail-dot--end"></span>
+              </div>
+              <div class="composer-field search-wrap">
+                <input
+                  type="text"
+                  id="endInput"
+                  class="composer-input"
+                  placeholder="יעד סופי"
+                  autocomplete="off"
+                />
+                <div class="autocomplete-list" id="endSuggestions" hidden></div>
+              </div>
+              <div class="composer-tools">
+                <button class="icon-btn" id="sameAsStartBtn" type="button" title="חזרה להתחלה" aria-label="חזרה לנקודת ההתחלה">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
+                </button>
+                <button class="icon-btn" id="pickEndOnMapBtn" type="button" title="בחר במפה" aria-label="בחר יעד במפה">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+                </button>
+                <button class="icon-btn" id="pickEndFriendBtn" type="button" title="מחברים שמורים" aria-label="בחר יעד מחברים">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+                </button>
+                <button class="icon-btn icon-btn--danger" id="clearEndBtn" type="button" title="נקה" aria-label="נקה יעד" hidden>
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Meta row -->
+          <div class="composer-meta">
+            <span id="stopsCountLabel">ללא עצירות ביניים</span>
+            <div class="meta-actions">
+              <button class="text-btn" id="loadDemoBtn" type="button">טען דוגמה</button>
+              <span class="meta-sep">·</span>
+              <button class="text-btn" id="clearRouteBtn" type="button">נקה</button>
+            </div>
+          </div>
+
+          <!-- Compact options strip -->
+          <div class="controls-strip">
+            <div class="segmented" role="group" aria-label="העדפת חישוב">
+              <button class="segmented__btn is-active" data-metric="duration" type="button">הכי מהיר</button>
+              <button class="segmented__btn" data-metric="distance" type="button">הכי קצר</button>
+            </div>
+            <label class="time-pill" title="שעת יציאה לחישוב זמני איסוף">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              <input type="time" id="departureTimeInput" aria-label="שעת יציאה" />
+            </label>
+          </div>
+
+          <!-- Primary CTA -->
+          <button class="btn-cta" id="optimizeBtn" type="button">
+            <span class="btn-spinner" id="optimizeSpinner" hidden></span>
+            <span id="optimizeBtnLabel">חשב מסלול אופטימלי</span>
+          </button>
+
+          <!-- Results Section -->
+          <div class="result-section" id="resultsCard" hidden>
+            <div class="result-summary">
+              <div class="result-kpi">
+                <span class="result-duration" id="resTotalDuration">—</span>
+                <span class="result-distance" id="resTotalDistance">—</span>
+              </div>
+              <div class="result-badges">
+                <span class="saving-pill" id="resSavingsTile" hidden>חיסכון <strong id="resSavingsValue">—</strong></span>
+                <span class="source-tag" id="routeSourceBadge"></span>
+              </div>
+            </div>
+
+            <div class="result-subline">
+              <span id="resOrderNote"></span>
+              <label class="compare-toggle" id="showOriginalToggleWrap" hidden>
+                <input type="checkbox" id="showOriginalToggle" checked />
+                <span>השוואה למקורי</span>
+              </label>
+            </div>
+
+            <div class="nav-cta-row">
+              <div id="gmapsLinksWrap" class="gmaps-wrap"></div>
+              <button class="btn-outline icon-only-sm" id="copyShareBtn" type="button" title="העתק סיכום" aria-label="העתק סיכום">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+              </button>
+              <a class="btn-outline icon-only-sm" id="whatsappShareBtn" target="_blank" rel="noopener noreferrer" title="שתף ב-WhatsApp" aria-label="שתף ב-WhatsApp">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" x2="12" y1="2" y2="15"/></svg>
+              </a>
+              <button class="btn-outline icon-only-sm" id="saveRouteHistoryBtn" type="button" title="שמור מסלול" aria-label="שמור מסלול">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
+              </button>
+            </div>
+
+            <ol class="timeline" id="itineraryList"></ol>
+          </div>
+        </section>
+
+        <!-- TAB: FRIENDS -->
+        <section class="tab-panel" id="tab-friends">
+          <div class="section-toolbar">
+            <div class="search-box">
+              <svg class="search-box__icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input
+                type="text"
+                id="friendsSearchInput"
+                class="search-box__input"
+                placeholder="חיפוש חבר או כתובת"
+              />
+            </div>
+            <button class="btn-cta btn-compact" id="addNewFriendBtn" type="button">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+              <span>הוסף</span>
+            </button>
+          </div>
+
+          <ul class="entity-list" id="friendsList"></ul>
+
+          <div class="empty-panel" id="friendsEmptyState">
+            <div class="empty-panel__icon">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            </div>
+            <h3>אין כתובות שמורות</h3>
+            <p>שמור כתובות עם שמות של חברים כדי להוסיף אותם למסלול בלחיצה אחת.</p>
+            <button class="btn-outline" id="emptyAddFriendBtn" type="button">הוסף כתובת ראשונה</button>
+          </div>
+
+          <div class="backup-row">
+            <button class="text-btn" id="exportFriendsBtn" type="button">ייצוא גיבוי (JSON)</button>
+            <span class="meta-sep">·</span>
+            <button class="text-btn" id="importFriendsBtn" type="button">ייבוא מקובץ</button>
+            <input type="file" id="importFriendsFile" accept=".json,application/json" hidden />
+          </div>
+        </section>
+
+        <!-- TAB: SAVED / HISTORY -->
+        <section class="tab-panel" id="tab-history">
+          <div class="entity-list" id="historyList"></div>
+          <div class="empty-panel" id="historyEmptyState">
+            <div class="empty-panel__icon">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
+            </div>
+            <h3>אין מסלולים שמורים</h3>
+            <p>לאחר חישוב מסלול ניתן לשמור אותו כאן לשימוש מהיר בנסיעות הבאות.</p>
+          </div>
+        </section>
+      </div>
+
+      <!-- Native Bottom Tab Bar -->
+      <nav class="tab-bar" role="tablist" aria-label="ניווט ראשי">
+        <button class="tab-bar__item is-active" data-tab="route" role="tab" aria-selected="true" type="button">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg>
+          <span>מסלול</span>
+        </button>
+        <button class="tab-bar__item" data-tab="friends" role="tab" aria-selected="false" type="button">
+          <span class="tab-icon-wrap">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span class="tab-badge" id="friendsCountBadge" hidden>0</span>
+          </span>
+          <span>חברים</span>
+        </button>
+        <button class="tab-bar__item" data-tab="history" role="tab" aria-selected="false" type="button">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
+          <span>שמורים</span>
+        </button>
+      </nav>
+    </aside>
+  </div>
+
+  <!-- MODAL: Add / Edit Friend -->
+  <div class="modal-backdrop" id="friendModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="friendModalTitle">
+      <div class="modal__header">
+        <h3 id="friendModalTitle">כתובת חדשה</h3>
+        <button class="icon-btn" id="closeFriendModalBtn" type="button" aria-label="סגור">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <form id="friendForm" class="modal__body">
+        <input type="hidden" id="friendEditId" />
+
+        <div class="form-group">
+          <label for="friendNameInput">שם החבר או כינוי</label>
+          <input type="text" id="friendNameInput" class="field-input" placeholder='לדוגמה: דני, הבית, משרד' required />
+        </div>
+
+        <div class="form-group">
+          <div class="label-row">
+            <label for="friendAddressInput">כתובת</label>
+            <button class="text-btn text-btn--accent" id="pickFriendAddrOnMapBtn" type="button">בחר מהמפה</button>
+          </div>
+          <div class="search-wrap">
+            <input
+              type="text"
+              id="friendAddressInput"
+              class="field-input"
+              placeholder="רחוב, מספר ועיר"
+              autocomplete="off"
+              required
+            />
+            <div class="autocomplete-list" id="friendAddrSuggestions" hidden></div>
+          </div>
+          <div class="coords-hint" id="friendCoordsHint">בחר תוצאה מהרשימה או מהמפה לדיוק מרבי</div>
+        </div>
+
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="friendPhoneInput">טלפון</label>
+            <input type="tel" id="friendPhoneInput" class="field-input" placeholder="050-0000000" dir="ltr" />
+          </div>
+          <div class="form-group">
+            <label for="friendNoteInput">הערה לאיסוף</label>
+            <input type="text" id="friendNoteInput" class="field-input" placeholder="ליד הכניסה הראשית" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>צבע סימון</label>
+          <div class="color-palette" id="friendColorPalette"></div>
+        </div>
+
+        <div class="modal__footer">
+          <button class="btn-outline" id="cancelFriendModalBtn" type="button">ביטול</button>
+          <button class="btn-cta btn-compact" type="submit" id="saveFriendSubmitBtn">שמור</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Quick Friend Picker -->
+  <div class="modal-backdrop" id="pickerModal" hidden>
+    <div class="modal modal--sm" role="dialog" aria-modal="true" aria-labelledby="pickerModalTitle">
+      <div class="modal__header">
+        <h3 id="pickerModalTitle">חברים שמורים</h3>
+        <button class="icon-btn" id="closePickerModalBtn" type="button" aria-label="סגור">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal__body">
+        <div class="search-box">
+          <svg class="search-box__icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input type="text" id="pickerSearchInput" class="search-box__input" placeholder="חיפוש מהיר" />
+        </div>
+        <ul class="picker-list" id="pickerList"></ul>
+        <div class="empty-inline" id="pickerEmptyHint" hidden>
+          עדיין אין כתובות שמורות. הוסף חברים בטאב "חברים".
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Install Guide -->
+  <div class="modal-backdrop" id="installModal" hidden>
+    <div class="modal modal--sm" role="dialog" aria-modal="true" aria-labelledby="installModalTitle">
+      <div class="modal__header">
+        <h3 id="installModalTitle">התקנה כאפליקציה</h3>
+        <button class="icon-btn" id="closeInstallModalBtn" type="button" aria-label="סגור">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal__body install-guide">
+        <div class="install-guide__hero">
+          <img src="icons/icon-192.png" alt="בדרך" width="52" height="52" class="install-guide__icon" />
+          <div>
+            <strong>בדרך</strong>
+            <p>נוספת למסך הבית ונפתחת במסך מלא כמו אפליקציה רגילה.</p>
+          </div>
+        </div>
+        <div class="install-steps">
+          <div class="install-step">
+            <span class="install-step__num">1</span>
+            <span>באייפון (Safari): לחץ על כפתור <strong>השיתוף</strong> בתחתית המסך.</span>
+          </div>
+          <div class="install-step">
+            <span class="install-step__num">2</span>
+            <span>גלול למטה ובחר <strong>הוסף למסך הבית</strong> (<span dir="ltr" style="unicode-bidi:isolate">Add to Home Screen</span>).</span>
+          </div>
+          <div class="install-step">
+            <span class="install-step__num">3</span>
+            <span>באנדרואיד (Chrome): לחץ על תפריט שלוש הנקודות ובחר <strong>התקן אפליקציה</strong>.</span>
+          </div>
+        </div>
+        <button class="btn-cta" id="gotItInstallBtn" type="button">סגור</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+  <script src="js/icons.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/geocoder.js"></script>
+  <script src="js/optimizer.js"></script>
+  <script src="js/links.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

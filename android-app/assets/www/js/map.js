@@ -1,0 +1,310 @@
+/* Interactive Leaflet Map Module */
+window.RouteApp = window.RouteApp || {};
+
+(function (app) {
+  const DEFAULT_CENTER = [32.0853, 34.7818]; // Tel Aviv
+  const DEFAULT_ZOOM = 11;
+
+  const TILE_LAYERS = {
+    osm: {
+      name: 'רגיל',
+      url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      options: {
+        attribution: '&copy; OpenStreetMap contributors',
+        maxZoom: 19,
+      },
+      dark: false,
+    },
+    streets: {
+      name: 'נקי',
+      url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+      options: {
+        attribution: 'Tiles &copy; Esri',
+        maxZoom: 19,
+      },
+      dark: false,
+    },
+    dark: {
+      name: 'כהה',
+      url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      options: {
+        attribution: '&copy; OpenStreetMap contributors',
+        maxZoom: 19,
+      },
+      dark: true,
+    },
+    satellite: {
+      name: 'לוויין',
+      url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      options: {
+        attribution: 'Tiles &copy; Esri',
+        maxZoom: 19,
+      },
+      dark: false,
+    },
+  };
+
+  let map = null;
+  let currentTileLayer = null;
+  let markersLayer = null;
+  let routeLayer = null;
+  let originalRouteLayer = null;
+  let tempPopup = null;
+  let onMapPickCallback = null;
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function safeColor(color) {
+    const val = String(color || '').trim();
+    return /^#[0-9a-fA-F]{6}$/.test(val) ? val : '';
+  }
+
+  function init(containerId, { layer = 'osm', onMapClick }) {
+    map = L.map(containerId, {
+      center: DEFAULT_CENTER,
+      zoom: DEFAULT_ZOOM,
+      zoomControl: false,
+    });
+
+    L.control.zoom({ position: 'topleft' }).addTo(map);
+
+    markersLayer = L.layerGroup().addTo(map);
+    originalRouteLayer = L.layerGroup().addTo(map);
+    routeLayer = L.layerGroup().addTo(map);
+
+    setLayer(layer);
+
+    map.on('click', (e) => {
+      if (onMapPickCallback) {
+        const cb = onMapPickCallback;
+        onMapPickCallback = null;
+        setPickCursor(false);
+        cb(e.latlng.lat, e.latlng.lng);
+        return;
+      }
+      if (onMapClick) {
+        onMapClick(e.latlng.lat, e.latlng.lng);
+      }
+    });
+
+    return map;
+  }
+
+  function setLayer(key) {
+    const cfg = TILE_LAYERS[key] || TILE_LAYERS.osm;
+    if (currentTileLayer) {
+      map.removeLayer(currentTileLayer);
+    }
+    currentTileLayer = L.tileLayer(cfg.url, cfg.options).addTo(map);
+    const pane = map.getPane('tilePane');
+    if (pane) {
+      pane.classList.toggle('tiles-dark', !!cfg.dark);
+    }
+  }
+
+  function setPickCursor(active) {
+    if (!map) return;
+    const container = map.getContainer();
+    container.classList.toggle('pick-mode-cursor', !!active);
+  }
+
+  function enterPickMode(callback) {
+    onMapPickCallback = callback;
+    setPickCursor(true);
+  }
+
+  function cancelPickMode() {
+    onMapPickCallback = null;
+    setPickCursor(false);
+  }
+
+  function createMarkerIcon({ text, variant, emoji, color }) {
+    const inner = emoji ? escapeHtml(emoji) : escapeHtml(text);
+    const cleanColor = safeColor(color);
+    const customStyle = cleanColor && variant === 'stop' ? `style="background:${cleanColor};"` : '';
+    return L.divIcon({
+      className: 'custom-pin-wrapper',
+      html: `<div class="map-pin map-pin--${variant}" ${customStyle}><span>${inner}</span></div>`,
+      iconSize: [34, 34],
+      iconAnchor: [17, 34],
+      popupAnchor: [0, -34],
+    });
+  }
+
+  function getViewportPadding() {
+    if (window.innerWidth <= 860) {
+      return {
+        paddingTopLeft: [44, 64],
+        paddingBottomRight: [44, Math.round(window.innerHeight * 0.48)],
+      };
+    }
+    // Leave room for floating right-side panel (392px + margins)
+    return {
+      paddingTopLeft: [64, 56],
+      paddingBottomRight: [430, 56],
+    };
+  }
+
+  function buildPointPopupHtml(point, roleLabel, eta) {
+    const name = point.label || point.name || roleLabel;
+    const addr = point.address || `${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}`;
+    const wazeUrl = app.links.buildWazeUrl(point);
+    const etaHtml = eta ? `<div class="popup-eta">שעת הגעה משוערת: <strong>${escapeHtml(eta)}</strong></div>` : '';
+    const noteHtml = point.note ? `<div class="popup-note">${escapeHtml(point.note)}</div>` : '';
+
+    return `
+      <div class="map-popup" dir="rtl">
+        <div class="popup-role">${escapeHtml(roleLabel)}</div>
+        <div class="popup-title">${escapeHtml(name)}</div>
+        <div class="popup-addr">${escapeHtml(addr)}</div>
+        ${etaHtml}
+        ${noteHtml}
+        <div class="popup-actions">
+          <a class="popup-btn popup-btn--waze" href="${escapeHtml(wazeUrl)}" target="_blank" rel="noopener noreferrer">ניווט ב-Waze</a>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderPoints({ start, stops, end, etas = null, fit = false }) {
+    if (!map) return;
+    markersLayer.clearLayers();
+    const boundsPoints = [];
+
+    if (start) {
+      const m = L.marker([start.lat, start.lng], {
+        icon: createMarkerIcon({ text: 'ה', variant: 'start' }),
+        zIndexOffset: 500,
+      }).bindPopup(buildPointPopupHtml(start, 'נקודת התחלה', etas ? etas[0] : null));
+      m.bindTooltip(start.label || start.name || 'התחלה', { direction: 'top', offset: [0, -32] });
+      markersLayer.addLayer(m);
+      boundsPoints.push([start.lat, start.lng]);
+    }
+
+    (stops || []).forEach((stop, i) => {
+      if (!stop) return;
+      const num = i + 1;
+      const m = L.marker([stop.lat, stop.lng], {
+        icon: createMarkerIcon({ text: String(num), variant: 'stop', color: stop.color }),
+        zIndexOffset: 400 + num,
+      }).bindPopup(buildPointPopupHtml(stop, `עצירה ${num} — איסוף`, etas ? etas[num] : null));
+      const tip = stop.label || stop.name ? `${num}. ${stop.label || stop.name}` : `עצירה ${num}`;
+      m.bindTooltip(tip, { direction: 'top', offset: [0, -32] });
+      markersLayer.addLayer(m);
+      boundsPoints.push([stop.lat, stop.lng]);
+    });
+
+    if (end) {
+      const endEta = etas && etas.length > (stops ? stops.length + 1 : 1) ? etas[etas.length - 1] : null;
+      const m = L.marker([end.lat, end.lng], {
+        icon: createMarkerIcon({ text: 'ס', variant: 'end' }),
+        zIndexOffset: 500,
+      }).bindPopup(buildPointPopupHtml(end, 'נקודת סיום', endEta));
+      m.bindTooltip(end.label || end.name || 'סיום', { direction: 'top', offset: [0, -32] });
+      markersLayer.addLayer(m);
+      boundsPoints.push([end.lat, end.lng]);
+    }
+
+    if (fit && boundsPoints.length > 0) {
+      if (boundsPoints.length === 1) {
+        map.setView(boundsPoints[0], 14, { animate: true });
+      } else {
+        map.fitBounds(L.latLngBounds(boundsPoints), { ...getViewportPadding(), maxZoom: 15 });
+      }
+    }
+  }
+
+  function renderRoutes({ optimalGeometry, originalGeometry, showOriginal }) {
+    if (!map) return;
+    routeLayer.clearLayers();
+    originalRouteLayer.clearLayers();
+
+    if (showOriginal && originalGeometry && originalGeometry.length > 1) {
+      const origLine = L.polyline(originalGeometry, {
+        color: '#64748b',
+        weight: 4,
+        opacity: 0.65,
+        dashArray: '9, 9',
+        lineCap: 'round',
+      });
+      origLine.bindTooltip('הסדר המקורי (לפני אופטימיזציה)', { sticky: true });
+      originalRouteLayer.addLayer(origLine);
+    }
+
+    if (optimalGeometry && optimalGeometry.length > 1) {
+      // Soft halo under the route for Google-Maps-like crispness
+      const halo = L.polyline(optimalGeometry, {
+        color: '#0f172a',
+        weight: 8.5,
+        opacity: 0.22,
+        lineJoin: 'round',
+        lineCap: 'round',
+      });
+      const line = L.polyline(optimalGeometry, {
+        color: '#1d4ed8',
+        weight: 5,
+        opacity: 0.96,
+        lineJoin: 'round',
+        lineCap: 'round',
+      });
+      routeLayer.addLayer(halo);
+      routeLayer.addLayer(line);
+
+      map.fitBounds(line.getBounds(), { ...getViewportPadding(), maxZoom: 15 });
+    }
+  }
+
+  function clearRoutes() {
+    if (!map) return;
+    routeLayer.clearLayers();
+    originalRouteLayer.clearLayers();
+  }
+
+  function showMapClickPopup(lat, lng, htmlContent) {
+    if (!map) return;
+    if (tempPopup) {
+      map.closePopup(tempPopup);
+    }
+    tempPopup = L.popup({ maxWidth: 270 })
+      .setLatLng([lat, lng])
+      .setContent(htmlContent)
+      .openOn(map);
+  }
+
+  function closePopup() {
+    if (map) map.closePopup();
+  }
+
+  function focusPoint(lat, lng, zoom = 14) {
+    if (!map) return;
+    map.setView([lat, lng], zoom, { animate: true });
+  }
+
+  function invalidateSize() {
+    if (map) {
+      setTimeout(() => map.invalidateSize(), 150);
+    }
+  }
+
+  app.map = {
+    TILE_LAYERS,
+    init,
+    setLayer,
+    enterPickMode,
+    cancelPickMode,
+    renderPoints,
+    renderRoutes,
+    clearRoutes,
+    showMapClickPopup,
+    closePopup,
+    focusPoint,
+    invalidateSize,
+  };
+})(window.RouteApp);

@@ -1,0 +1,1343 @@
+/* Main Application Controller — בדרך */
+(function (app) {
+  const { storage, geocoder, optimizer, links, map, icon } = app;
+
+  const state = {
+    start: null,
+    stops: [],
+    end: null,
+    result: null,
+    settings: storage.getSettings(),
+    friends: storage.getFriends(),
+    history: storage.getHistory(),
+    pickerTarget: 'stop',
+    modalCoords: null,
+    modalColor: storage.AVATAR_COLORS[0],
+    sheetSnap: 'half', // 'peek' | 'half' | 'full'
+    deferredInstallPrompt: null,
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function safeColor(color, fallback = '#1f2937') {
+    const val = String(color || '').trim();
+    return /^#[0-9a-fA-F]{6}$/.test(val) ? val : fallback;
+  }
+
+  function formatAddressHtml(addr) {
+    const text = String(addr || '');
+    if (/^-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?$/.test(text.trim())) {
+      return `<span dir="ltr" style="unicode-bidi:isolate;display:inline-block;">${escapeHtml(text)}</span>`;
+    }
+    return escapeHtml(text);
+  }
+
+  function showToast(message, type = 'info') {
+    const container = $('toastContainer');
+    const el = document.createElement('div');
+    el.className = `toast ${type !== 'info' ? 'toast--' + type : ''}`;
+    el.textContent = message;
+    container.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transition = 'opacity 0.18s ease';
+      setTimeout(() => el.remove(), 200);
+    }, 2800);
+  }
+
+  function normalizePoint(raw, fallbackLabel = '') {
+    return {
+      uid: raw.uid || storage.generateId(),
+      friendId: raw.friendId || raw.id || null,
+      label: raw.label || raw.name || fallbackLabel || raw.address || '',
+      address: raw.address || `${Number(raw.lat).toFixed(5)}, ${Number(raw.lng).toFixed(5)}`,
+      lat: Number(raw.lat),
+      lng: Number(raw.lng),
+      note: raw.note || '',
+      color: raw.color || '',
+    };
+  }
+
+  function pointDisplayText(point) {
+    if (!point) return '';
+    if (point.label && point.label !== point.address) {
+      return `${point.label} — ${point.address}`;
+    }
+    return point.address;
+  }
+
+  /* ======================== BOTTOM SHEET (MOBILE) ======================== */
+  function setSheetSnap(snap) {
+    state.sheetSnap = snap;
+    const sheet = $('mainSheet');
+    sheet.classList.remove('is-snap-peek', 'is-snap-half', 'is-snap-full');
+    sheet.style.height = '';
+    sheet.classList.add(`is-snap-${snap}`);
+  }
+
+  function setupBottomSheetDrag() {
+    const handle = $('sheetHandle');
+    const sheet = $('mainSheet');
+    let startY = 0;
+    let startHeight = 0;
+    let dragging = false;
+
+    const cycleSnap = () => {
+      const next =
+        state.sheetSnap === 'peek'
+          ? 'half'
+          : state.sheetSnap === 'half'
+            ? 'full'
+            : 'half';
+      setSheetSnap(next);
+    };
+
+    handle.addEventListener('pointerdown', (e) => {
+      if (window.innerWidth > 860) return;
+      dragging = true;
+      startY = e.clientY;
+      startHeight = sheet.getBoundingClientRect().height;
+      sheet.classList.add('is-dragging');
+      handle.setPointerCapture(e.pointerId);
+    });
+
+    handle.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dy = startY - e.clientY;
+      const minH = 148;
+      const maxH = window.innerHeight * 0.92;
+      const nextH = Math.max(minH, Math.min(maxH, startHeight + dy));
+      sheet.style.height = `${nextH}px`;
+    });
+
+    const endDrag = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      sheet.classList.remove('is-dragging');
+      const dy = Math.abs(startY - e.clientY);
+      if (dy < 6) {
+        sheet.style.height = '';
+        cycleSnap();
+        return;
+      }
+      const ratio = sheet.getBoundingClientRect().height / window.innerHeight;
+      if (ratio < 0.32) setSheetSnap('peek');
+      else if (ratio < 0.72) setSheetSnap('half');
+      else setSheetSnap('full');
+    };
+
+    handle.addEventListener('pointerup', endDrag);
+    handle.addEventListener('pointercancel', endDrag);
+    handle.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        cycleSnap();
+      }
+    });
+  }
+
+  /* ======================== TABS ======================== */
+  function switchTab(tabName) {
+    document.querySelectorAll('.tab-bar__item').forEach((btn) => {
+      const active = btn.dataset.tab === tabName;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+    document.querySelectorAll('.tab-panel').forEach((panel) => {
+      panel.classList.toggle('is-active', panel.id === `tab-${tabName}`);
+    });
+    if (window.innerWidth <= 860 && state.sheetSnap === 'peek') {
+      setSheetSnap('half');
+    }
+    if (tabName === 'friends') renderFriendsList();
+    if (tabName === 'history') renderHistoryList();
+    $('sheetScroll').scrollTop = 0;
+  }
+
+  /* ======================== AUTOCOMPLETE ======================== */
+  function attachAutocomplete({ inputEl, listEl, onSelect, includeFriends = true }) {
+    let debounceTimer = null;
+    let activeAbort = null;
+
+    function hide() {
+      listEl.hidden = true;
+      listEl.innerHTML = '';
+    }
+
+    function renderItems(friendMatches, geoMatches, loading = false, errorMsg = '') {
+      const parts = [];
+
+      friendMatches.forEach((f, idx) => {
+        const initial = f.name ? f.name[0] : 'ח';
+        parts.push(`
+          <button type="button" class="ac-item" data-kind="friend" data-idx="${idx}">
+            <span class="ac-avatar ac-avatar--friend" style="background:${safeColor(f.color)}">${escapeHtml(initial)}</span>
+            <span class="ac-text">
+              <span class="ac-title">${escapeHtml(f.name)} <span class="ac-tag">שמור</span></span>
+              <span class="ac-sub">${formatAddressHtml(f.address)}</span>
+            </span>
+          </button>
+        `);
+      });
+
+      geoMatches.forEach((g, idx) => {
+        parts.push(`
+          <button type="button" class="ac-item" data-kind="geo" data-idx="${idx}">
+            <span class="ac-avatar">${icon('mapPin', 14)}</span>
+            <span class="ac-text">
+              <span class="ac-title">${escapeHtml(g.label)}</span>
+              <span class="ac-sub">${escapeHtml(g.sublabel)}</span>
+            </span>
+          </button>
+        `);
+      });
+
+      if (loading && parts.length === 0) {
+        parts.push('<div class="ac-status">מחפש כתובות...</div>');
+      } else if (loading) {
+        parts.push('<div class="ac-status">מחפש תוצאות נוספות...</div>');
+      } else if (errorMsg && parts.length === 0) {
+        parts.push(`<div class="ac-status">${escapeHtml(errorMsg)}</div>`);
+      } else if (parts.length === 0) {
+        parts.push('<div class="ac-status">לא נמצאו תוצאות. ניתן לבחור ישירות במפה.</div>');
+      }
+
+      listEl.innerHTML = parts.join('');
+      listEl.hidden = false;
+
+      listEl.querySelectorAll('.ac-item').forEach((btn) => {
+        btn.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          const idx = Number(btn.dataset.idx);
+          if (btn.dataset.kind === 'friend') {
+            const f = friendMatches[idx];
+            onSelect(normalizePoint({ ...f, friendId: f.id, label: f.name }));
+          } else {
+            const g = geoMatches[idx];
+            onSelect(normalizePoint({ label: g.label, address: g.address, lat: g.lat, lng: g.lng }));
+          }
+          hide();
+        });
+      });
+    }
+
+    function filterFriends(q) {
+      if (!includeFriends) return [];
+      const needle = q.trim().toLowerCase();
+      if (!needle) return state.friends.slice(0, 5);
+      return state.friends
+        .filter((f) =>
+          f.name.toLowerCase().includes(needle) ||
+          f.address.toLowerCase().includes(needle) ||
+          (f.note && f.note.toLowerCase().includes(needle))
+        )
+        .slice(0, 5);
+    }
+
+    inputEl.addEventListener('input', () => {
+      const q = inputEl.value.trim();
+      clearTimeout(debounceTimer);
+      if (activeAbort) {
+        activeAbort.abort();
+        activeAbort = null;
+      }
+
+      const friendMatches = filterFriends(q);
+
+      if (q.length < 2) {
+        if (friendMatches.length > 0 && document.activeElement === inputEl) {
+          renderItems(friendMatches, []);
+        } else {
+          hide();
+        }
+        return;
+      }
+
+      // Immediate coordinate parse without loading flash
+      const coordMatch = q.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+      if (coordMatch) {
+        const lat = Number(coordMatch[1]);
+        const lng = Number(coordMatch[2]);
+        if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+          const text = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+          renderItems(friendMatches, [{ label: text, sublabel: 'קואורדינטות', address: text, lat, lng }], false);
+          return;
+        }
+      }
+
+      renderItems(friendMatches, [], true);
+      debounceTimer = setTimeout(async () => {
+        activeAbort = new AbortController();
+        try {
+          const geoMatches = await geocoder.searchAddress(q, activeAbort.signal);
+          renderItems(friendMatches, geoMatches, false);
+        } catch (err) {
+          if (err.name === 'AbortError') return;
+          renderItems(friendMatches, [], false, 'שגיאה בחיפוש, ניתן לבחור במפה');
+        }
+      }, 340);
+    });
+
+    inputEl.addEventListener('focus', () => {
+      if (window.innerWidth <= 860 && inputEl.closest('.composer') && state.sheetSnap === 'peek') {
+        setSheetSnap('half');
+      }
+      if (inputEl.value.trim().length === 0 && includeFriends && state.friends.length > 0) {
+        renderItems(state.friends.slice(0, 5), []);
+      }
+    });
+
+    inputEl.addEventListener('blur', () => {
+      setTimeout(hide, 150);
+    });
+  }
+
+  /* ======================== ROUTE STATE ======================== */
+  function invalidateResult() {
+    state.result = null;
+    $('resultsCard').hidden = true;
+    map.clearRoutes();
+    syncMapPoints(false);
+  }
+
+  function setStart(point, fit = true) {
+    state.start = point ? normalizePoint(point) : null;
+    $('startInput').value = state.start ? pointDisplayText(state.start) : '';
+    $('clearStartBtn').hidden = !state.start;
+    invalidateResult();
+    if (fit && state.start) syncMapPoints(true);
+  }
+
+  function setEnd(point, fit = true) {
+    state.end = point ? normalizePoint(point) : null;
+    $('endInput').value = state.end ? pointDisplayText(state.end) : '';
+    $('clearEndBtn').hidden = !state.end;
+    invalidateResult();
+    if (fit && state.end) syncMapPoints(true);
+  }
+
+  function addStop(point, fit = true) {
+    const normalized = normalizePoint(point);
+    const exists = state.stops.some(
+      (s) =>
+        (normalized.friendId && s.friendId === normalized.friendId) ||
+        (Math.abs(s.lat - normalized.lat) < 0.00005 && Math.abs(s.lng - normalized.lng) < 0.00005)
+    );
+    if (exists) {
+      showToast('העצירה כבר קיימת במסלול');
+      return false;
+    }
+    state.stops.push(normalized);
+    renderStopsList();
+    invalidateResult();
+    if (fit) syncMapPoints(true);
+    return true;
+  }
+
+  function removeStop(uid) {
+    state.stops = state.stops.filter((s) => s.uid !== uid);
+    renderStopsList();
+    invalidateResult();
+  }
+
+  function moveStop(index, delta) {
+    const target = index + delta;
+    if (target < 0 || target >= state.stops.length) return;
+    const temp = state.stops[index];
+    state.stops[index] = state.stops[target];
+    state.stops[target] = temp;
+    renderStopsList();
+    invalidateResult();
+  }
+
+  function renderStopsList() {
+    const list = $('stopsList');
+    const countLabel = $('stopsCountLabel');
+
+    if (state.stops.length === 0) {
+      list.innerHTML = '';
+      countLabel.textContent = 'ללא עצירות ביניים';
+      return;
+    }
+
+    countLabel.textContent =
+      state.stops.length === 1 ? 'עצירה אחת' : `${state.stops.length} עצירות ביניים`;
+
+    list.innerHTML = state.stops
+      .map((s, idx) => {
+        const badgeStyle = s.color ? `style="background:${safeColor(s.color)}"` : '';
+        const name = s.label || s.address;
+        const showAddr = s.label && s.label !== s.address;
+        return `
+          <li>
+            <div class="composer-row">
+              <div class="rail-col">
+                <span class="rail-line rail-line--top"></span>
+                <span class="rail-num" ${badgeStyle}>${idx + 1}</span>
+                <span class="rail-line"></span>
+              </div>
+              <div class="composer-field stop-display">
+                <div class="stop-display__title">${escapeHtml(name)}</div>
+                ${showAddr ? `<div class="stop-display__sub">${formatAddressHtml(s.address)}</div>` : ''}
+              </div>
+              <div class="composer-tools">
+                <button type="button" class="icon-btn" data-action="up" data-idx="${idx}" title="העלה" ${idx === 0 ? 'disabled' : ''}>${icon('arrowUp', 15)}</button>
+                <button type="button" class="icon-btn" data-action="down" data-idx="${idx}" title="הורד" ${idx === state.stops.length - 1 ? 'disabled' : ''}>${icon('arrowDown', 15)}</button>
+                <button type="button" class="icon-btn icon-btn--danger" data-action="remove" data-uid="${escapeHtml(s.uid)}" title="הסר">${icon('x', 14)}</button>
+              </div>
+            </div>
+          </li>
+        `;
+      })
+      .join('');
+
+    list.querySelectorAll('button[data-action]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const action = btn.dataset.action;
+        if (action === 'up') moveStop(Number(btn.dataset.idx), -1);
+        if (action === 'down') moveStop(Number(btn.dataset.idx), 1);
+        if (action === 'remove') removeStop(btn.dataset.uid);
+      });
+    });
+  }
+
+  function syncMapPoints(fit = false, etas = null) {
+    const activeStops = state.result ? state.result.orderedStops : state.stops;
+    map.renderPoints({
+      start: state.start,
+      stops: activeStops,
+      end: state.end,
+      etas,
+      fit,
+    });
+  }
+
+  /* ======================== OPTIMIZATION ======================== */
+  async function runOptimization() {
+    if (!state.start || !state.end) {
+      showToast('יש לבחור נקודת התחלה ויעד סופי', 'error');
+      return;
+    }
+
+    const btn = $('optimizeBtn');
+    const spinner = $('optimizeSpinner');
+    const label = $('optimizeBtnLabel');
+    btn.disabled = true;
+    spinner.hidden = false;
+    label.textContent = 'מחשב מסלול...';
+
+    try {
+      const result = await optimizer.optimizeRoute({
+        start: state.start,
+        stops: state.stops,
+        end: state.end,
+        metric: state.settings.metric,
+      });
+
+      state.result = result;
+      renderResults();
+      if (window.innerWidth <= 860) {
+        setSheetSnap('half');
+      }
+      $('resultsCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } catch (err) {
+      showToast(err.message || 'שגיאה בחישוב המסלול', 'error');
+    } finally {
+      btn.disabled = false;
+      spinner.hidden = true;
+      label.textContent = 'חשב מסלול אופטימלי';
+    }
+  }
+
+  function renderResults() {
+    const res = state.result;
+    if (!res) return;
+
+    $('resultsCard').hidden = false;
+    const isRealData = res.matrixSource === 'osrm' && res.routeSource === 'osrm';
+    const sourceBadge = $('routeSourceBadge');
+    sourceBadge.textContent = isRealData ? 'כבישים אמיתיים · OSRM' : 'הערכה משוערת';
+    sourceBadge.classList.toggle('source-tag--estimate', !isRealData);
+
+    $('resTotalDuration').textContent = optimizer.formatDuration(res.totalDuration);
+    $('resTotalDistance').textContent = optimizer.formatDistance(res.totalDistance);
+
+    const savingsTile = $('resSavingsTile');
+    const savedSec = res.savedDuration;
+    const savedMeters = res.savedDistance;
+    if (res.originalOrderChanged && (savedSec >= 30 || savedMeters >= 200)) {
+      savingsTile.hidden = false;
+      $('resSavingsValue').textContent =
+        res.metric === 'distance'
+          ? optimizer.formatDistance(savedMeters)
+          : optimizer.formatDuration(savedSec);
+    } else {
+      savingsTile.hidden = true;
+    }
+
+    const noteEl = $('resOrderNote');
+    if (res.orderedStops.length <= 1) {
+      noteEl.textContent = 'מסלול ישיר';
+    } else if (res.originalOrderChanged) {
+      noteEl.textContent = `הסדר עודכן לדרך ה${res.metric === 'distance' ? 'קצרה' : 'מהירה'} ביותר`;
+    } else {
+      noteEl.textContent = 'הסדר הנוכחי הוא האופטימלי';
+    }
+
+    $('showOriginalToggleWrap').hidden = !res.originalRoute;
+    $('showOriginalToggle').checked = !!state.settings.showOriginal;
+
+    const chunks = links.buildGoogleMapsChunks(res.orderedPoints);
+    $('gmapsLinksWrap').innerHTML = chunks
+      .map(
+        (ch) => `
+          <a class="btn-gmaps" href="${escapeHtml(ch.url)}" target="_blank" rel="noopener noreferrer">
+            ${icon('navigation', 15)}
+            <span>${escapeHtml(ch.label.replace('פתח מסלול ב-Google Maps', 'פתח ב-Google Maps'))}</span>
+          </a>
+        `
+      )
+      .join('');
+
+    const etas = optimizer.computeEtas(state.settings.departureTime, res.legs);
+    const shareText = links.buildShareText(res, etas);
+    $('whatsappShareBtn').href = links.buildWhatsAppUrl(shareText);
+
+    const list = $('itineraryList');
+    list.innerHTML = res.orderedPoints
+      .map((p, idx) => {
+        const isStart = idx === 0;
+        const isEnd = idx === res.orderedPoints.length - 1;
+        const variant = isStart ? 'start' : isEnd ? 'end' : 'stop';
+        const markerText = isStart ? 'ה' : isEnd ? 'ס' : String(idx);
+        const markerStyle = !isStart && !isEnd && p.color ? `style="background:${safeColor(p.color)}"` : '';
+        const name = p.label || (isStart ? 'נקודת התחלה' : isEnd ? 'יעד סופי' : `עצירה ${idx}`);
+        const showAddr = p.address && p.address !== name;
+        const etaBadge = etas && etas[idx] ? `<span class="tl-eta">${escapeHtml(etas[idx])}</span>` : '';
+
+        let legText = '';
+        if (idx > 0 && res.legs[idx - 1]) {
+          const leg = res.legs[idx - 1];
+          legText = `${optimizer.formatDuration(leg.duration)} · ${optimizer.formatDistance(leg.distance)}`;
+        } else if (isStart) {
+          legText = 'יציאה';
+        }
+
+        const wazeBtn = !isStart
+          ? `<a class="waze-link" href="${escapeHtml(links.buildWazeUrl(p))}" target="_blank" rel="noopener noreferrer">Waze ${icon('external', 11)}</a>`
+          : '';
+
+        return `
+          <li class="timeline-step">
+            <span class="tl-dot tl-dot--${variant}" ${markerStyle}>${markerText}</span>
+            <div class="tl-body">
+              <div class="tl-top">
+                <span class="tl-title">${escapeHtml(name)}</span>
+                ${etaBadge}
+              </div>
+              ${showAddr ? `<div class="tl-addr">${formatAddressHtml(p.address)}</div>` : ''}
+              <div class="tl-footer">
+                <span class="tl-leg">${escapeHtml(legText)}</span>
+                ${wazeBtn}
+              </div>
+            </div>
+          </li>
+        `;
+      })
+      .join('');
+
+    syncMapPoints(false, etas);
+    map.renderRoutes({
+      optimalGeometry: res.route.geometry,
+      originalGeometry: res.originalRoute ? res.originalRoute.geometry : null,
+      showOriginal: state.settings.showOriginal,
+    });
+  }
+
+  /* ======================== MAP PICK & CLICK ======================== */
+  function startMapPick(labelText, onPicked) {
+    $('mapPickBannerText').textContent = labelText;
+    $('mapPickBanner').hidden = false;
+    if (window.innerWidth <= 860) {
+      setSheetSnap('peek');
+    }
+
+    map.enterPickMode(async (lat, lng) => {
+      $('mapPickBanner').hidden = true;
+      showToast('מאתר כתובת...');
+      const address = await geocoder.reverseGeocode(lat, lng);
+      onPicked({ lat, lng, address, label: address });
+      if (window.innerWidth <= 860) {
+        setSheetSnap('half');
+      }
+    });
+  }
+
+  function cancelMapPick() {
+    map.cancelPickMode();
+    $('mapPickBanner').hidden = true;
+  }
+
+  async function handleGenericMapClick(lat, lng) {
+    map.showMapClickPopup(
+      lat,
+      lng,
+      '<div class="map-popup" dir="rtl"><div class="popup-role">מיקום במפה</div><div class="popup-title">טוען כתובת...</div></div>'
+    );
+
+    const address = await geocoder.reverseGeocode(lat, lng);
+    const point = { lat, lng, address, label: address };
+
+    const container = document.createElement('div');
+    container.className = 'map-popup';
+    container.dir = 'rtl';
+    container.innerHTML = `
+      <div class="popup-role">מיקום במפה</div>
+      <div class="popup-title">${escapeHtml(address)}</div>
+      <div class="popup-addr" dir="ltr" style="text-align:right">${lat.toFixed(5)}, ${lng.toFixed(5)}</div>
+      <div class="popup-actions">
+        <button type="button" class="popup-btn" data-act="start">הגדר כהתחלה</button>
+        <button type="button" class="popup-btn" data-act="stop">הוסף כעצירת איסוף</button>
+        <button type="button" class="popup-btn" data-act="end">הגדר כיעד</button>
+        <button type="button" class="popup-btn" data-act="save">שמור בספר חברים</button>
+      </div>
+    `;
+
+    container.querySelectorAll('button[data-act]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const act = btn.dataset.act;
+        map.closePopup();
+        if (act === 'start') {
+          setStart(point);
+          switchTab('route');
+        } else if (act === 'stop') {
+          addStop(point);
+          switchTab('route');
+        } else if (act === 'end') {
+          setEnd(point);
+          switchTab('route');
+        } else if (act === 'save') {
+          openFriendModal(null, point);
+        }
+      });
+    });
+
+    map.showMapClickPopup(lat, lng, container);
+  }
+
+  /* ======================== FRIENDS MANAGER ======================== */
+  function refreshFriendsState() {
+    state.friends = storage.getFriends();
+    const badge = $('friendsCountBadge');
+    badge.textContent = String(state.friends.length);
+    badge.hidden = state.friends.length === 0;
+    renderFriendsList();
+  }
+
+  function renderFriendsList() {
+    const q = ($('friendsSearchInput').value || '').trim().toLowerCase();
+    const list = $('friendsList');
+    const empty = $('friendsEmptyState');
+
+    const filtered = state.friends.filter((f) => {
+      if (!q) return true;
+      return (
+        f.name.toLowerCase().includes(q) ||
+        f.address.toLowerCase().includes(q) ||
+        (f.note && f.note.toLowerCase().includes(q)) ||
+        (f.phone && f.phone.includes(q))
+      );
+    });
+
+    if (state.friends.length === 0) {
+      list.innerHTML = '';
+      empty.hidden = false;
+      return;
+    }
+
+    empty.hidden = true;
+    if (filtered.length === 0) {
+      list.innerHTML = '<div class="empty-inline">אין תוצאות לחיפוש</div>';
+      return;
+    }
+
+    list.innerHTML = filtered
+      .map((f) => {
+        const initial = f.name ? f.name[0] : 'ח';
+        const isStart = state.start && state.start.friendId === f.id;
+        const isEnd = state.end && state.end.friendId === f.id;
+        const isStop = state.stops.some((s) => s.friendId === f.id);
+        const extras = [f.phone || '', f.note || ''].filter(Boolean).join(' · ');
+
+        return `
+          <li class="friend-row">
+            <div class="friend-row__head">
+              <div class="avatar" style="background:${safeColor(f.color)}">${escapeHtml(initial)}</div>
+              <div class="friend-row__info">
+                <div class="friend-row__name">${escapeHtml(f.name)}</div>
+                <div class="friend-row__addr">${formatAddressHtml(f.address)}</div>
+                ${extras ? `<div class="friend-row__extra">${escapeHtml(extras)}</div>` : ''}
+              </div>
+              <div class="composer-tools">
+                <button type="button" class="icon-btn" data-act="focus" data-id="${escapeHtml(f.id)}" title="הצג במפה">${icon('mapPin', 15)}</button>
+                <button type="button" class="icon-btn" data-act="edit" data-id="${escapeHtml(f.id)}" title="עריכה">${icon('edit', 14)}</button>
+                <button type="button" class="icon-btn icon-btn--danger" data-act="delete" data-id="${escapeHtml(f.id)}" title="מחיקה">${icon('trash', 14)}</button>
+              </div>
+            </div>
+            <div class="friend-row__assign">
+              <button type="button" class="assign-btn ${isStart ? 'is-active' : ''}" data-act="set-start" data-id="${escapeHtml(f.id)}">
+                ${isStart ? icon('check', 13) : ''}<span>התחלה</span>
+              </button>
+              <button type="button" class="assign-btn ${isStop ? 'is-active' : ''}" data-act="add-stop" data-id="${escapeHtml(f.id)}">
+                ${isStop ? icon('check', 13) : icon('plus', 13)}<span>איסוף</span>
+              </button>
+              <button type="button" class="assign-btn ${isEnd ? 'is-active' : ''}" data-act="set-end" data-id="${escapeHtml(f.id)}">
+                ${isEnd ? icon('check', 13) : ''}<span>יעד</span>
+              </button>
+            </div>
+          </li>
+        `;
+      })
+      .join('');
+
+    list.querySelectorAll('button[data-act]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.id;
+        const f = state.friends.find((item) => item.id === id);
+        if (!f) return;
+        const act = btn.dataset.act;
+        const asPoint = normalizePoint({ ...f, friendId: f.id, label: f.name });
+
+        if (act === 'set-start') {
+          setStart(asPoint);
+          renderFriendsList();
+          showToast(`${f.name} הוגדר כהתחלה`, 'success');
+        } else if (act === 'add-stop') {
+          if (addStop(asPoint)) showToast(`${f.name} נוסף לעצירות`, 'success');
+          renderFriendsList();
+        } else if (act === 'set-end') {
+          setEnd(asPoint);
+          renderFriendsList();
+          showToast(`${f.name} הוגדר כיעד`, 'success');
+        } else if (act === 'focus') {
+          map.focusPoint(f.lat, f.lng, 15);
+          if (window.innerWidth <= 860) setSheetSnap('peek');
+        } else if (act === 'edit') {
+          openFriendModal(f);
+        } else if (act === 'delete') {
+          if (confirm(`למחוק את "${f.name}"?`)) {
+            storage.deleteFriend(f.id);
+            refreshFriendsState();
+            showToast('נמחק');
+          }
+        }
+      });
+    });
+  }
+
+  function renderColorPalette() {
+    $('friendColorPalette').innerHTML = storage.AVATAR_COLORS.map(
+      (color) => `
+        <button
+          type="button"
+          class="color-swatch ${color === state.modalColor ? 'is-selected' : ''}"
+          style="background:${color}"
+          data-color="${color}"
+          aria-label="צבע"
+        ></button>
+      `
+    ).join('');
+
+    $('friendColorPalette')
+      .querySelectorAll('.color-swatch')
+      .forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.modalColor = btn.dataset.color;
+          renderColorPalette();
+        });
+      });
+  }
+
+  function updateModalCoordsHint() {
+    const hint = $('friendCoordsHint');
+    if (state.modalCoords) {
+      hint.textContent = `מיקום נעול (${state.modalCoords.lat.toFixed(5)}, ${state.modalCoords.lng.toFixed(5)})`;
+      hint.classList.add('is-valid');
+    } else {
+      hint.textContent = 'בחר תוצאה מהרשימה או מהמפה לדיוק מרבי';
+      hint.classList.remove('is-valid');
+    }
+  }
+
+  function openFriendModal(friend = null, presetLocation = null) {
+    $('friendModal').hidden = false;
+    $('friendEditId').value = friend ? friend.id : '';
+    $('friendModalTitle').textContent = friend ? 'עריכת כתובת' : 'כתובת חדשה';
+    $('saveFriendSubmitBtn').textContent = friend ? 'עדכן' : 'שמור';
+
+    $('friendNameInput').value = friend ? friend.name : '';
+    $('friendAddressInput').value = friend
+      ? friend.address
+      : presetLocation
+        ? presetLocation.address
+        : '';
+    $('friendPhoneInput').value = friend ? friend.phone || '' : '';
+    $('friendNoteInput').value = friend ? friend.note || '' : '';
+
+    state.modalColor = friend
+      ? friend.color || storage.pickColor(0)
+      : storage.pickColor(state.friends.length);
+    state.modalCoords = friend
+      ? { lat: friend.lat, lng: friend.lng }
+      : presetLocation
+        ? { lat: presetLocation.lat, lng: presetLocation.lng }
+        : null;
+
+    renderColorPalette();
+    updateModalCoordsHint();
+    setTimeout(() => $('friendNameInput').focus(), 40);
+  }
+
+  function closeFriendModal() {
+    $('friendModal').hidden = true;
+  }
+
+  async function handleFriendFormSubmit(e) {
+    e.preventDefault();
+    const editId = $('friendEditId').value;
+    const name = $('friendNameInput').value.trim();
+    const addressText = $('friendAddressInput').value.trim();
+
+    if (!name || !addressText) {
+      showToast('יש למלא שם וכתובת', 'error');
+      return;
+    }
+
+    if (!state.modalCoords) {
+      showToast('מאתר מיקום...');
+      try {
+        const matches = await geocoder.searchAddress(addressText);
+        if (!matches.length) {
+          showToast('לא נמצאה כתובת תואמת. נסה לבחור במפה.', 'error');
+          return;
+        }
+        state.modalCoords = { lat: matches[0].lat, lng: matches[0].lng };
+      } catch {
+        showToast('שגיאה באיתור הכתובת', 'error');
+        return;
+      }
+    }
+
+    const payload = {
+      name,
+      address: addressText,
+      lat: state.modalCoords.lat,
+      lng: state.modalCoords.lng,
+      phone: $('friendPhoneInput').value.trim(),
+      note: $('friendNoteInput').value.trim(),
+      color: state.modalColor,
+    };
+
+    if (editId) {
+      storage.updateFriend(editId, payload);
+      if (state.start && state.start.friendId === editId) {
+        setStart({ ...payload, friendId: editId, label: payload.name }, false);
+      }
+      if (state.end && state.end.friendId === editId) {
+        setEnd({ ...payload, friendId: editId, label: payload.name }, false);
+      }
+      state.stops = state.stops.map((s) =>
+        s.friendId === editId ? normalizePoint({ ...s, ...payload, label: payload.name }) : s
+      );
+      renderStopsList();
+      showToast('הכתובת עודכנה', 'success');
+    } else {
+      storage.addFriend(payload);
+      showToast(`${payload.name} נשמר`, 'success');
+    }
+
+    closeFriendModal();
+    refreshFriendsState();
+    switchTab('friends');
+  }
+
+  /* ======================== PICKER MODAL ======================== */
+  function openPickerModal(target) {
+    state.pickerTarget = target;
+    const titles = {
+      start: 'בחירת נקודת התחלה',
+      end: 'בחירת יעד סופי',
+      stop: 'הוספת חבר לעצירות',
+    };
+    $('pickerModalTitle').textContent = titles[target] || 'חברים שמורים';
+    $('pickerSearchInput').value = '';
+    $('pickerModal').hidden = false;
+    renderPickerList();
+    setTimeout(() => $('pickerSearchInput').focus(), 40);
+  }
+
+  function closePickerModal() {
+    $('pickerModal').hidden = true;
+  }
+
+  function renderPickerList() {
+    const q = ($('pickerSearchInput').value || '').trim().toLowerCase();
+    const list = $('pickerList');
+    const empty = $('pickerEmptyHint');
+
+    if (state.friends.length === 0) {
+      list.innerHTML = '';
+      empty.hidden = false;
+      return;
+    }
+
+    empty.hidden = true;
+    const filtered = state.friends.filter(
+      (f) => !q || f.name.toLowerCase().includes(q) || f.address.toLowerCase().includes(q)
+    );
+
+    if (filtered.length === 0) {
+      list.innerHTML = '<div class="empty-inline">אין תוצאות</div>';
+      return;
+    }
+
+    list.innerHTML = filtered
+      .map((f) => {
+        const initial = f.name ? f.name[0] : 'ח';
+        return `
+          <li>
+            <button type="button" class="picker-item" data-id="${escapeHtml(f.id)}">
+              <span class="avatar" style="width:32px;height:32px;font-size:13px;background:${safeColor(f.color)}">${escapeHtml(initial)}</span>
+              <span class="picker-item__meta">
+                <div class="friend-row__name" style="font-size:13.5px">${escapeHtml(f.name)}</div>
+                <div class="friend-row__addr">${formatAddressHtml(f.address)}</div>
+              </span>
+            </button>
+          </li>
+        `;
+      })
+      .join('');
+
+    list.querySelectorAll('.picker-item').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const f = state.friends.find((item) => item.id === btn.dataset.id);
+        if (!f) return;
+        const point = normalizePoint({ ...f, friendId: f.id, label: f.name });
+        if (state.pickerTarget === 'start') setStart(point);
+        else if (state.pickerTarget === 'end') setEnd(point);
+        else if (addStop(point)) showToast(`${f.name} נוסף לעצירות`, 'success');
+        closePickerModal();
+      });
+    });
+  }
+
+  /* ======================== HISTORY ======================== */
+  function saveCurrentRouteToHistory() {
+    if (!state.result || !state.start || !state.end) return;
+    storage.addHistory({
+      start: state.start,
+      stops: state.result.orderedStops,
+      end: state.end,
+      totalDuration: state.result.totalDuration,
+      totalDistance: state.result.totalDistance,
+      metric: state.result.metric,
+    });
+    renderHistoryList();
+    showToast('המסלול נשמר', 'success');
+  }
+
+  function renderHistoryList() {
+    const list = $('historyList');
+    const empty = $('historyEmptyState');
+    state.history = storage.getHistory();
+
+    if (state.history.length === 0) {
+      list.innerHTML = '';
+      empty.hidden = false;
+      return;
+    }
+
+    empty.hidden = true;
+    list.innerHTML = state.history
+      .map((item) => {
+        const date = new Date(item.savedAt).toLocaleString('he-IL', {
+          day: '2-digit',
+          month: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        const stopsNames = (item.stops || []).map((s) => s.label || s.address).join(' · ');
+        return `
+          <div class="history-row">
+            <div class="history-row__title">${escapeHtml(item.start.label || item.start.address)} ← ${escapeHtml(item.end.label || item.end.address)}</div>
+            ${stopsNames ? `<div class="history-row__meta">${escapeHtml(stopsNames)}</div>` : ''}
+            <div class="history-row__meta">${optimizer.formatDuration(item.totalDuration)} · ${optimizer.formatDistance(item.totalDistance)} · ${date}</div>
+            <div class="history-row__actions">
+              <button type="button" class="btn-outline" data-act="load" data-id="${escapeHtml(item.id)}">טען מסלול</button>
+              <button type="button" class="icon-btn icon-btn--danger" data-act="del" data-id="${escapeHtml(item.id)}" title="מחק">${icon('trash', 15)}</button>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    list.querySelectorAll('button[data-act]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.id;
+        if (btn.dataset.act === 'del') {
+          storage.deleteHistory(id);
+          renderHistoryList();
+          showToast('הוסר');
+          return;
+        }
+        const entry = state.history.find((h) => h.id === id);
+        if (!entry) return;
+        setStart(entry.start, false);
+        setEnd(entry.end, false);
+        state.stops = (entry.stops || []).map((s) => normalizePoint(s));
+        renderStopsList();
+        switchTab('route');
+        runOptimization();
+      });
+    });
+  }
+
+  /* ======================== DEMO & BACKUP ======================== */
+  function loadDemoRoute() {
+    setStart({ label: 'בית (תל אביב)', address: 'כיכר רבין, תל אביב', lat: 32.0809, lng: 34.7806 }, false);
+    state.stops = [
+      normalizePoint({ label: 'דני (רחובות)', address: 'הרצל 180, רחובות', lat: 31.8948, lng: 34.8113, color: '#b45309' }),
+      normalizePoint({ label: 'נועה (גבעתיים)', address: 'כצנלסון 50, גבעתיים', lat: 32.0722, lng: 34.8087, color: '#7c3aed' }),
+      normalizePoint({ label: 'עומר (ראשון לציון)', address: 'רוטשילד 60, ראשון לציון', lat: 31.9642, lng: 34.8044, color: '#0f766e' }),
+      normalizePoint({ label: 'מאיה (חולון)', address: 'סוקולוב 70, חולון', lat: 32.0158, lng: 34.7795, color: '#be123c' }),
+    ];
+    setEnd({ label: 'יעד (ירושלים)', address: 'שדרות בן צבי, ירושלים', lat: 31.7819, lng: 35.2096 }, false);
+    renderStopsList();
+    invalidateResult();
+    syncMapPoints(true);
+    showToast('נטען מסלול לדוגמה');
+  }
+
+  function exportFriends() {
+    if (state.friends.length === 0) {
+      showToast('אין כתובות לייצוא');
+      return;
+    }
+    const blob = new Blob([storage.exportFriendsJson()], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `baderech-friends-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function handleImportFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const res = storage.importFriendsJson(String(reader.result));
+        refreshFriendsState();
+        showToast(`יובאו ${res.added} כתובות`, 'success');
+      } catch {
+        showToast('קובץ לא תקין', 'error');
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  /* ======================== GEOLOCATION ======================== */
+  function locateUser(assignStart = true) {
+    if (!navigator.geolocation) {
+      showToast('איתור מיקום אינו נתמך', 'error');
+      return;
+    }
+    showToast('מאתר מיקום...');
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const { latitude: lat, longitude: lng } = pos.coords;
+        if (assignStart) {
+          const address = await geocoder.reverseGeocode(lat, lng);
+          setStart({ label: 'המיקום שלי', address, lat, lng });
+          showToast('נקודת ההתחלה עודכנה', 'success');
+        } else {
+          map.focusPoint(lat, lng, 15);
+        }
+      },
+      () => showToast('אין הרשאת מיקום', 'error'),
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  }
+
+  /* ======================== PWA & INSTALL ======================== */
+  function setupPwa() {
+    const isNativeAndroid = /BaderechAndroid/i.test(navigator.userAgent);
+    if (isNativeAndroid) {
+      document.body.classList.add('is-native-android');
+      $('installAppBtn').hidden = true;
+      return;
+    }
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+
+    const isStandalone =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      window.navigator.standalone === true;
+
+    const installBtn = $('installAppBtn');
+    if (!isStandalone) {
+      installBtn.hidden = false;
+    }
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      state.deferredInstallPrompt = e;
+      installBtn.hidden = false;
+    });
+
+    window.addEventListener('appinstalled', () => {
+      state.deferredInstallPrompt = null;
+      installBtn.hidden = true;
+      showToast('האפליקציה הותקנה', 'success');
+    });
+
+    installBtn.addEventListener('click', async () => {
+      if (state.deferredInstallPrompt) {
+        state.deferredInstallPrompt.prompt();
+        const choice = await state.deferredInstallPrompt.userChoice;
+        if (choice.outcome === 'accepted') {
+          state.deferredInstallPrompt = null;
+        }
+      } else {
+        $('installModal').hidden = false;
+      }
+    });
+
+    $('closeInstallModalBtn').addEventListener('click', () => ($('installModal').hidden = true));
+    $('gotItInstallBtn').addEventListener('click', () => ($('installModal').hidden = true));
+    $('installModal').addEventListener('click', (e) => {
+      if (e.target === $('installModal')) $('installModal').hidden = true;
+    });
+  }
+
+  /* ======================== EVENTS ======================== */
+  function bindEvents() {
+    document.querySelectorAll('.tab-bar__item').forEach((btn) => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    attachAutocomplete({ inputEl: $('startInput'), listEl: $('startSuggestions'), onSelect: (p) => setStart(p) });
+    attachAutocomplete({ inputEl: $('endInput'), listEl: $('endSuggestions'), onSelect: (p) => setEnd(p) });
+    attachAutocomplete({
+      inputEl: $('addStopInput'),
+      listEl: $('addStopSuggestions'),
+      onSelect: (p) => {
+        if (addStop(p)) {
+          $('addStopInput').value = '';
+          showToast(`${p.label || p.address} נוסף`, 'success');
+        }
+      },
+    });
+    attachAutocomplete({
+      inputEl: $('friendAddressInput'),
+      listEl: $('friendAddrSuggestions'),
+      includeFriends: false,
+      onSelect: (p) => {
+        $('friendAddressInput').value = p.address;
+        state.modalCoords = { lat: p.lat, lng: p.lng };
+        updateModalCoordsHint();
+      },
+    });
+
+    $('friendAddressInput').addEventListener('input', () => {
+      state.modalCoords = null;
+      updateModalCoordsHint();
+    });
+
+    $('clearStartBtn').addEventListener('click', () => setStart(null, false));
+    $('clearEndBtn').addEventListener('click', () => setEnd(null, false));
+    $('sameAsStartBtn').addEventListener('click', () => {
+      if (!state.start) return showToast('בחר קודם נקודת התחלה');
+      setEnd({ ...state.start, uid: storage.generateId() });
+      showToast('הוגדר מסלול הלוך-חזור');
+    });
+
+    $('myLocationBtn').addEventListener('click', () => locateUser(true));
+    $('mapLocateFab').addEventListener('click', () => locateUser(false));
+
+    $('pickStartOnMapBtn').addEventListener('click', () =>
+      startMapPick('בחר נקודת התחלה במפה', (p) => setStart(p))
+    );
+    $('pickEndOnMapBtn').addEventListener('click', () =>
+      startMapPick('בחר יעד במפה', (p) => setEnd(p))
+    );
+    $('pickStopOnMapBtn').addEventListener('click', () =>
+      startMapPick('בחר עצירת איסוף במפה', (p) => {
+        addStop(p);
+        showToast('העצירה נוספה', 'success');
+      })
+    );
+    $('pickFriendAddrOnMapBtn').addEventListener('click', () => {
+      closeFriendModal();
+      startMapPick('בחר כתובת במפה', (p) => {
+        $('friendModal').hidden = false;
+        $('friendAddressInput').value = p.address;
+        state.modalCoords = { lat: p.lat, lng: p.lng };
+        updateModalCoordsHint();
+      });
+    });
+    $('cancelPickModeBtn').addEventListener('click', cancelMapPick);
+
+    $('pickStartFriendBtn').addEventListener('click', () => openPickerModal('start'));
+    $('pickEndFriendBtn').addEventListener('click', () => openPickerModal('end'));
+    $('openFriendPickerBtn').addEventListener('click', () => openPickerModal('stop'));
+    $('closePickerModalBtn').addEventListener('click', closePickerModal);
+    $('pickerSearchInput').addEventListener('input', renderPickerList);
+    $('pickerModal').addEventListener('click', (e) => {
+      if (e.target === $('pickerModal')) closePickerModal();
+    });
+
+    $('loadDemoBtn').addEventListener('click', loadDemoRoute);
+    $('clearRouteBtn').addEventListener('click', () => {
+      state.start = null;
+      state.stops = [];
+      state.end = null;
+      $('startInput').value = '';
+      $('endInput').value = '';
+      $('addStopInput').value = '';
+      $('clearStartBtn').hidden = true;
+      $('clearEndBtn').hidden = true;
+      renderStopsList();
+      invalidateResult();
+    });
+
+    document.querySelectorAll('.segmented__btn').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.metric === state.settings.metric);
+      btn.addEventListener('click', () => {
+        state.settings = storage.saveSettings({ metric: btn.dataset.metric });
+        document.querySelectorAll('.segmented__btn').forEach((b) =>
+          b.classList.toggle('is-active', b.dataset.metric === state.settings.metric)
+        );
+        if (state.start && state.end && state.result) runOptimization();
+      });
+    });
+
+    $('departureTimeInput').value = state.settings.departureTime || '';
+    $('departureTimeInput').addEventListener('change', (e) => {
+      state.settings = storage.saveSettings({ departureTime: e.target.value });
+      if (state.result) renderResults();
+    });
+
+    $('showOriginalToggle').addEventListener('change', (e) => {
+      state.settings = storage.saveSettings({ showOriginal: e.target.checked });
+      if (state.result) renderResults();
+    });
+
+    $('optimizeBtn').addEventListener('click', runOptimization);
+
+    $('copyShareBtn').addEventListener('click', async () => {
+      if (!state.result) return;
+      const etas = optimizer.computeEtas(state.settings.departureTime, state.result.legs);
+      const text = links.buildShareText(state.result, etas);
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast('הסיכום הועתק', 'success');
+      } catch {
+        showToast('לא ניתן להעתיק אוטומטית', 'error');
+      }
+    });
+    $('saveRouteHistoryBtn').addEventListener('click', saveCurrentRouteToHistory);
+
+    // Layer popover
+    const layerPopover = $('layerPopover');
+    $('layerMenuToggleBtn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      layerPopover.hidden = !layerPopover.hidden;
+    });
+    document.addEventListener('click', () => {
+      layerPopover.hidden = true;
+    });
+    if (!map.TILE_LAYERS[state.settings.mapLayer]) {
+      state.settings = storage.saveSettings({ mapLayer: 'osm' });
+    }
+    document.querySelectorAll('.layer-option').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.layer === state.settings.mapLayer);
+      btn.addEventListener('click', () => {
+        const layer = btn.dataset.layer;
+        state.settings = storage.saveSettings({ mapLayer: layer });
+        map.setLayer(layer);
+        document.querySelectorAll('.layer-option').forEach((b) =>
+          b.classList.toggle('is-active', b.dataset.layer === layer)
+        );
+        layerPopover.hidden = true;
+      });
+    });
+
+    // Friends
+    $('addNewFriendBtn').addEventListener('click', () => openFriendModal());
+    $('emptyAddFriendBtn').addEventListener('click', () => openFriendModal());
+    $('closeFriendModalBtn').addEventListener('click', closeFriendModal);
+    $('cancelFriendModalBtn').addEventListener('click', closeFriendModal);
+    $('friendModal').addEventListener('click', (e) => {
+      if (e.target === $('friendModal')) closeFriendModal();
+    });
+    $('friendForm').addEventListener('submit', handleFriendFormSubmit);
+    $('friendsSearchInput').addEventListener('input', renderFriendsList);
+
+    $('exportFriendsBtn').addEventListener('click', exportFriends);
+    $('importFriendsBtn').addEventListener('click', () => $('importFriendsFile').click());
+    $('importFriendsFile').addEventListener('change', (e) => {
+      handleImportFile(e.target.files[0]);
+      e.target.value = '';
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        cancelMapPick();
+        closeFriendModal();
+        closePickerModal();
+        $('installModal').hidden = true;
+        layerPopover.hidden = true;
+      }
+    });
+  }
+
+  function init() {
+    map.init('map', {
+      layer: state.settings.mapLayer,
+      onMapClick: handleGenericMapClick,
+    });
+    bindEvents();
+    setupBottomSheetDrag();
+    setupPwa();
+    refreshFriendsState();
+    renderStopsList();
+    renderHistoryList();
+
+    // Respect PWA shortcut ?tab=friends
+    const tabParam = new URLSearchParams(window.location.search).get('tab');
+    if (tabParam === 'friends' || tabParam === 'history') {
+      switchTab(tabParam);
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})(window.RouteApp);
