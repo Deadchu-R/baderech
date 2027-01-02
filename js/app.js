@@ -198,6 +198,63 @@
     });
   }
 
+  function isEditableField(el) {
+    if (!el || el.disabled || el.readOnly) return false;
+    if (el.tagName === 'TEXTAREA') return true;
+    if (el.tagName !== 'INPUT') return false;
+    const t = (el.type || 'text').toLowerCase();
+    return ['text', 'search', 'url', 'tel', 'number', 'password', 'email'].includes(t);
+  }
+
+  function setupMobileKeyboardHandling() {
+    const sheet = $('mainSheet');
+    let blurTimer = null;
+    let baselineHeight = window.innerHeight;
+
+    const closeKeyboardUi = () => {
+      sheet.classList.remove('is-keyboard-open');
+    };
+
+    sheet.addEventListener('focusin', (e) => {
+      if (window.innerWidth > 860 || !isEditableField(e.target)) return;
+      clearTimeout(blurTimer);
+      sheet.style.height = '';
+      sheet.classList.add('is-keyboard-open');
+      const target = e.target;
+      setTimeout(() => {
+        if (document.activeElement === target) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 180);
+    });
+
+    sheet.addEventListener('focusout', (e) => {
+      if (!isEditableField(e.target)) return;
+      clearTimeout(blurTimer);
+      blurTimer = setTimeout(() => {
+        const active = document.activeElement;
+        if (!active || !sheet.contains(active) || !isEditableField(active)) {
+          closeKeyboardUi();
+        }
+      }, 120);
+    });
+
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', () => {
+        if (window.innerWidth > 860) {
+          closeKeyboardUi();
+          return;
+        }
+        const vh = window.visualViewport.height;
+        if (vh > baselineHeight) baselineHeight = vh;
+        const active = document.activeElement;
+        if (vh >= baselineHeight * 0.85 && (!active || !sheet.contains(active) || !isEditableField(active))) {
+          closeKeyboardUi();
+        }
+      });
+    }
+  }
+
   /* ======================== TABS ======================== */
   function switchTab(tabName) {
     document.querySelectorAll('.tab-bar__item').forEach((btn) => {
@@ -2163,6 +2220,7 @@
     });
     bindEvents();
     setupBottomSheetDrag();
+    setupMobileKeyboardHandling();
     setupPwa();
     setupUpdater();
     setupShareReceiver();

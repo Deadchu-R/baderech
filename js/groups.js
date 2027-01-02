@@ -82,7 +82,9 @@ window.RouteApp = window.RouteApp || {};
   }
 
   function saveActiveEvent(ev) {
-    localStorage.setItem(KEYS.ACTIVE_EVENT, JSON.stringify(ev));
+    try {
+      localStorage.setItem(KEYS.ACTIVE_EVENT, JSON.stringify(ev));
+    } catch {}
   }
 
   /* Compact UTF-8 safe base64url encoding for #group= / #event= URL fragments (never hits server logs!) */

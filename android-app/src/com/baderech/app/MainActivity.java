@@ -61,6 +61,8 @@ public class MainActivity extends Activity {
         }
 
         webView = new WebView(this);
+        webView.setFocusable(true);
+        webView.setFocusableInTouchMode(true);
         setContentView(webView);
         navBridge = new NativeNavBridge(this);
         webView.addJavascriptInterface(new UpdateManager(this, webView), "AndroidUpdater");

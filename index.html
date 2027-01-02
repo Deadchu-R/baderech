@@ -2,7 +2,7 @@
 <html lang="he" dir="rtl">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://server.arcgisonline.com https://api.tomtom.com https://*.workers.dev; connect-src 'self' https://nominatim.openstreetmap.org https://router.project-osrm.org https://valhalla1.openstreetmap.de https://api.tomtom.com https://*.workers.dev; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <title>בדרך — תכנון איסוף חברים</title>
   <meta name="description" content="תכנון מסלול אופטימלי לאסיפת חברים עם ספר כתובות שמורות וניווט ישיר ב-Google Maps ו-Waze." />
@@ -362,9 +362,9 @@
               <button class="text-btn" id="loadDemoCarpoolBtn" type="button">טען דוגמה</button>
             </div>
             <div class="form-group">
-              <input type="text" id="sharedEventTitleInput" class="field-input" placeholder="שם האירוע (לדוגמה: ארוחת שישי)" />
+              <input type="text" id="sharedEventTitleInput" class="field-input" placeholder="שם האירוע (לדוגמה: ארוחת שישי)" autocomplete="off" enterkeyhint="next" />
             </div>
-            <div class="form-grid" style="grid-template-columns: 1.55fr 1fr;">
+            <div class="form-grid form-grid--dest-time">
               <div class="search-wrap">
                 <input type="text" id="sharedDestInput" class="field-input" placeholder="יעד משותף או קישור..." autocomplete="off" />
                 <div class="autocomplete-list" id="sharedDestSuggestions" hidden></div>

@@ -232,13 +232,22 @@ window.RouteApp = window.RouteApp || {};
   }
 
   function renderParticipants() {
-    $('sharedEventTitleInput').value = eventState.title || '';
-    $('sharedArrivalTimeInput').value = eventState.arrivalTime || '';
-    $('sharedDestInput').value = eventState.destination
-      ? (eventState.destination.label && eventState.destination.label !== eventState.destination.address
-          ? `${eventState.destination.label} — ${eventState.destination.address}`
-          : eventState.destination.address)
-      : '';
+    const titleEl = $('sharedEventTitleInput');
+    if (document.activeElement !== titleEl) {
+      titleEl.value = eventState.title || '';
+    }
+    const timeEl = $('sharedArrivalTimeInput');
+    if (document.activeElement !== timeEl) {
+      timeEl.value = eventState.arrivalTime || '';
+    }
+    const destEl = $('sharedDestInput');
+    if (document.activeElement !== destEl) {
+      destEl.value = eventState.destination
+        ? (eventState.destination.label && eventState.destination.label !== eventState.destination.address
+            ? `${eventState.destination.label} — ${eventState.destination.address}`
+            : eventState.destination.address)
+        : '';
+    }
 
     const listEl = $('sharedParticipantsList');
     const emptyEl = $('sharedParticipantsEmpty');
@@ -510,9 +519,16 @@ window.RouteApp = window.RouteApp || {};
     sharedRefreshFavorites = helpers.refreshFriendsState;
 
     // Bind event inputs
-    $('sharedEventTitleInput').addEventListener('input', (e) => {
+    const titleInput = $('sharedEventTitleInput');
+    titleInput.addEventListener('input', (e) => {
       eventState.title = e.target.value;
       persistEvent();
+    });
+    titleInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        $('sharedDestInput').focus();
+      }
     });
     $('sharedArrivalTimeInput').addEventListener('change', (e) => {
       eventState.arrivalTime = e.target.value;

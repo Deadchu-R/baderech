@@ -352,6 +352,7 @@ button, input, select {
 
 .sheet-scroll {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
@@ -488,6 +489,9 @@ button, input, select {
   font-weight: 500;
   outline: none;
   text-overflow: ellipsis;
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: manipulation;
 }
 
 .composer-input::placeholder {
@@ -572,7 +576,8 @@ button, input, select {
   padding: 4px;
 }
 
-.modal .autocomplete-list {
+.modal .autocomplete-list,
+.shared-card .autocomplete-list {
   right: 0;
   left: 0;
 }
@@ -1950,6 +1955,10 @@ button, input, select {
   gap: 10px;
 }
 
+.form-grid--dest-time {
+  grid-template-columns: 1.55fr 1fr;
+}
+
 .field-input {
   width: 100%;
   border: 1px solid var(--line-strong);
@@ -1958,6 +1967,9 @@ button, input, select {
   padding: 10px 12px;
   font-size: 14px;
   outline: none;
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: manipulation;
 }
 
 .field-input:focus {
@@ -2718,6 +2730,9 @@ button, input, select {
     left: 0;
     bottom: 0;
     width: 100%;
+    background: #ffffff;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
     border-radius: 22px 22px 0 0;
     border: 0;
     border-top: 1px solid var(--line);
@@ -2727,6 +2742,31 @@ button, input, select {
 
   .sheet.is-dragging {
     transition: none;
+  }
+
+  .sheet.is-keyboard-open {
+    height: 100% !important;
+    max-height: 100%;
+    border-radius: 0;
+    border-top: 0;
+    transition: none;
+  }
+
+  .sheet.is-keyboard-open .sheet-handle-area,
+  .sheet.is-keyboard-open .tab-bar {
+    display: none;
+  }
+
+  .sheet.is-keyboard-open .app-bar {
+    padding: calc(8px + var(--safe-top)) 14px 8px;
+  }
+
+  .field-input,
+  .composer-input,
+  .search-box__input,
+  .fuel-field input,
+  .time-pill input {
+    font-size: 16px;
   }
 
   .sheet.is-snap-peek {
@@ -2769,7 +2809,13 @@ button, input, select {
     left: -58px;
   }
 
-  .form-grid {
+  .shared-card .autocomplete-list {
+    right: 0;
+    left: 0;
+  }
+
+  .form-grid,
+  .form-grid--dest-time {
     grid-template-columns: 1fr;
   }
 
